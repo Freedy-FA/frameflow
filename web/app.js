@@ -10,6 +10,7 @@ const stageNames = {
   rendering: "正在渲染",
   ready: "成片就绪",
   packaging: "正在准备发布包",
+  distributing: "正在分发",
   packaged: "已打包 · 待上传",
   legacy_publishing: "旧版发布任务",
   legacy_submitted: "旧版发布记录",
@@ -32,7 +33,11 @@ function showToast(message, isError = false) {
 async function api(path, options = {}) {
   const response = await fetch(path, options);
   const payload = await response.json().catch(() => ({ error: response.status === 413 ? "上传文件过大。" : `请求失败 (${response.status})` }));
-  if (!response.ok || payload.error) throw new Error(payload.error || `请求失败 (${response.status})`);
+  if (!response.ok || payload.error) {
+    const error = new Error(payload.error || `请求失败 (${response.status})`);
+    error.status = response.status;
+    throw error;
+  }
   return payload;
 }
 
@@ -53,7 +58,7 @@ function sourceLinks(task) {
 }
 
 const tasksById = new Map();
-const busyStage = stage => ["analyzing", "rendering", "packaging"].includes(stage);
+const busyStage = stage => ["analyzing", "rendering", "packaging", "distributing"].includes(stage);
 const statements = [["none","无标注"], ["ai_generated","AI 生成"], ["fiction","虚构演绎"], ["marketing","营销推广"], ["personal_opinion","个人观点"], ["repost","转载"], ["self_made_no_repost","自制禁转载"]];
 
 function captionText({title, description, tags}) {
@@ -72,9 +77,14 @@ function packageLinks(task) {
   const base = `/api/tasks/${encodeURIComponent(task.id)}/package/`;
   const targets = platforms.filter(([code]) => m.platforms.includes(code)).map(([, name]) => name).join("、");
   const assets = [[m.video_file, "视频"], ...(m.covers || []).map(c => [c.file, c.ratio === "3x4" ? "竖封面" : "横封面"]), [m.caption_file, "文案"], ["manifest.json", "清单"]];
+  for(const file of m.edit_files||[]){
+    const label={"project.json":"工程","shots.tsv":"镜头表","subtitles.srt":"主轨字幕","review.txt":"核对清单"}[file];
+    if(label)assets.push([file,label]);
+  }
   return `<section class="package-result">
       <strong>已在本机打包 · 待手动上传</strong>
       <p>${shortDate(m.created_at)} · ${targets} · ${(m.covers || []).length} 张封面 · ${escapeHtml(statements.find(([id]) => id === m.creative_statement)?.[1] || m.creative_statement)}</p>
+      ${m.edit_files?.length?`<p>已按剪辑 v${m.edit.revision} 生成交接文件。工程需本机素材库，请在分享前核对文字稿和素材引用。</p>`:""}
       <p class="subtle">此处仅记录本地打包结果，未查询平台发布状态。</p>
       <div class="source-links">
         ${assets.filter(([file]) => file).map(([file, label]) => `<a href="${base}${encodeURIComponent(file)}" download>${label} ↓</a>`).join("")}
@@ -88,7 +98,7 @@ function packageLinks(task) {
 function taskCard(task) {
   const stage = task.stage;
   const busy = busyStage(stage);
-  const path = task.rendered_path || task.file_path || "等待导入视频文件";
+  const path = task.rendered_path || task.file_path || (task.edit ? (busy ? "正在导出时间线…" : "未生成剪辑文件") : task.montage ? (busy ? "正在按镜头合成素材…" : "未生成粗剪文件") : "等待导入视频文件");
   const id = escapeHtml(task.id);
   const base = `/api/tasks/${encodeURIComponent(task.id)}`;
   const m = task.publish_manifest;
@@ -103,18 +113,25 @@ function taskCard(task) {
       <span class="status-pill ${escapeHtml(stage)}">${escapeHtml(stageNames[stage] || stage)}</span>
     </div>
     <div class="task-path" title="${escapeHtml(path)}">${escapeHtml(path)}</div>
+    ${task.edit ? window.timelineCard(task) : task.production ? window.studioCard(task) : montageInfo(task)}
     ${sourceLinks(task)}
+    ${task.file_path ? window.distributionCard(task) : ""}
     <div class="task-actions media-actions">
       ${task.file_path ? `<a href="${base}/preview" target="_blank" rel="noopener">预览${task.rendered_path ? "渲染成片" : "视频"} ↗</a>` : ""}
+      ${task.file_path ? `<button class="mini-button publish" type="button" data-action="timeline">✂ ${task.edit?"从此版再剪":"时间线剪辑"}</button>` : ""}
       <button class="mini-button primary" type="button" data-action="analyze">分析镜头</button>
       <label>阈值 <input class="threshold" type="number" min="0.05" max="0.95" step="0.01" value="${analysis?.scene_threshold ?? 0.24}" title="数值越低，对画面变化越敏感"></label>
       <label>最短秒数 <input class="minimum" type="number" min="0.25" max="10" step="0.01" value="${analysis?.min_shot_seconds ?? 0.45}"></label>
       <select class="aspect-select" aria-label="输出画幅"><option value="vertical">9:16 竖屏</option><option value="square">1:1 方形</option><option value="landscape">16:9 横屏</option></select>
       <button class="mini-button" type="button" data-action="render">渲染视频</button>
     </div>
-    ${analysis ? `<details class="shot-details"><summary>镜头预览 · ${analysis.shots.length} 段 · ${Number(analysis.duration_seconds).toFixed(2)} 秒 · ${analysis.width} × ${analysis.height} · ${analysis.has_audio ? "含音轨" : "无音轨"}</summary>
+    ${analysis ? `<div class="material-entry">
+      <div><strong>按镜头配素材</strong><span>已配 ${(task.shot_plan || []).filter(c => c.material_id).length} / ${analysis.shots.length} · 用自己的素材还原剪辑节奏</span></div>
+      <button class="mini-button publish" type="button" data-action="materials">选素材与粗剪 →</button>
+    </div>
+    <details class="shot-details"><summary>镜头预览 · ${analysis.shots.length} 段 · ${Number(analysis.duration_seconds).toFixed(2)} 秒 · ${analysis.width} × ${analysis.height} · ${analysis.has_audio ? "含音轨" : "无音轨"}</summary>
       <div class="shot-grid">${analysis.shots.map(shot => `<article class="shot-card"><img loading="lazy" src="${base}/shots/${shot.index}/frame?v=${encodeURIComponent(task.updated_at)}" alt="镜头 ${shot.index} 关键帧"><div>${String(shot.index).padStart(2, "0")} · ${shot.start_seconds.toFixed(2)}–${shot.end_seconds.toFixed(2)} 秒</div></article>`).join("")}</div>
-      <div class="source-links"><a href="${base}/analysis/report" target="_blank" rel="noreferrer">查看镜头分析报告 ↗</a></div></details>` : ""}
+      <div class="source-links"><a href="${base}/analysis/report" target="_blank" rel="noreferrer">查看镜头分析报告 ↗</a></div></details>` : task.file_path ? '<p class="subtle">分析镜头后，可逐镜头查找替代素材，生成独立粗剪。</p>' : ""}
     ${coverPanel(task, busy)}
     <form class="metadata-form">
       <div class="task-details">
@@ -131,12 +148,14 @@ function taskCard(task) {
       <div class="statement-row"><label for="statement-${id}">创作声明</label><select id="statement-${id}" class="creative-statement">${statements.map(([code,name]) => `<option value="${code}" ${m?.creative_statement === code ? "selected" : ""}>${name}</option>`).join("")}</select></div>
       <label class="check-row compact"><input class="publish-rights" type="checkbox"><span>我有权在所选平台发布该视频和封面。</span></label>
       <div class="task-actions"><button type="button" class="mini-button publish" data-action="package">保存并生成本地素材包</button>
-        <span class="subtle">${task.rendered_path ? "渲染成片" : "原视频"} · 当前文案 · ${task.covers.length} 张封面 · 不自动上传</span>
+        <span class="subtle">${task.rendered_path ? "渲染成片" : task.edit ? "剪辑成片" : task.production?.local_only ? "本机排片" : task.production ? "AI 成片" : task.montage ? "静音粗剪" : "原视频"} · 当前文案 · ${task.covers.length} 张封面 · 仅本机打包</span>
       </div>
     </form>
     ${packageLinks(task)}
     ${task.last_error ? `<div class="task-error">${escapeHtml(task.last_error)}</div>` : ""}`;
   card.querySelectorAll('button:not([data-action^="copy"])').forEach(button => { button.disabled = busy || !task.file_path; });
+  card.querySelectorAll('[data-action="open-project"],[data-action="cancel-edit"]').forEach(button => button.disabled = false);
+  if ((task.production && !task.production.local_only || task.edit?.assets.some(a=>a.ai_generated)) && !m) card.querySelector(".creative-statement").value = "ai_generated";
   return card;
 }
 
@@ -299,9 +318,28 @@ async function runTaskAction(card, action) {
       await navigator.clipboard.writeText(captionText(action === "copy" ? meta : task.publish_manifest));
       return showToast(action === "copy" ? "已复制当前文案和话题。" : "已复制包内文案和话题。");
     }
+    if (action === "timeline") return await window.openTimeline({kind:"task", id:task.id});
+    if (action === "next-episode") return await window.episodeFromTask(task.id);
+    if (action === "open-project") return await window.openTimeline({project:task.edit.project_id});
+    if (action === "cancel-edit") return await window.cancelTimeline(task.id);
+    if (action === "dispatch" || action === "receipts") {
+      if (action === "dispatch" && card.dataset.dirty) throw new Error("请先保存文案，再选择分发账号。");
+      return await window.studioDelivery(task, action);
+    }
     if (action === "covers") return openCoverEditor(task, saved => {
       refreshNumber++;
       updateCard(saved);
+    });
+    if (action === "materials") return await openMaterials(task, saved => {
+      refreshNumber++;
+      updateCard(saved);
+    }, async child => {
+      refreshNumber++;
+      const next = updateCard(child);
+      taskList.prepend(next);
+      next.scrollIntoView({block: "start"});
+      showToast("已创建独立粗剪任务，完成后可预览和打包。");
+      await refreshTasks();
     });
     if (action === "metadata" || action === "package") {
       if (!form.reportValidity()) return;
@@ -318,7 +356,8 @@ async function runTaskAction(card, action) {
       const minimum = card.querySelector(".minimum");
       if (!threshold.value || !minimum.value || !threshold.validity.valid || !minimum.validity.valid)
         throw new Error("阈值范围 0.05–0.95，最短镜头范围 0.25–10 秒。");
-      result = await post("analyze", {scene_threshold: threshold.valueAsNumber, min_shot_seconds: minimum.valueAsNumber});
+      if (task.shot_plan?.length && !confirm("重新分析后，如果镜头边界变化，会清空当前配素材方案。素材库和已有粗剪会保留。继续吗？")) return;
+      result = await post("analyze", {expected_updated_at, scene_threshold: threshold.valueAsNumber, min_shot_seconds: minimum.valueAsNumber});
       message = "已开始分析，完成后自动更新镜头预览。";
     } else if (action === "render") {
       result = await post("render", {aspect: card.querySelector(".aspect-select").value});
@@ -354,6 +393,8 @@ taskList.addEventListener("click", event => {
 document.querySelector("#refresh").addEventListener("click", () => refreshTasks().then(() => showToast("任务列表已刷新。 ")).catch((error) => showToast(error.message, true)));
 document.querySelector("#refresh-tasks").addEventListener("click", () => refreshTasks().catch((error) => showToast(error.message, true)));
 
-refreshHealth();
-refreshTasks().catch((error) => showToast(error.message, true));
-setInterval(() => { refreshTasks().catch(() => {}); refreshHealth(); }, 5_000);
+document.addEventListener("DOMContentLoaded", () => {
+  refreshHealth();
+  refreshTasks().catch((error) => showToast(error.message, true));
+  setInterval(() => { refreshTasks().catch(() => {}); refreshHealth(); }, 5_000);
+});

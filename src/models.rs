@@ -11,6 +11,7 @@ pub enum Stage {
     Rendering,
     Ready,
     Packaging,
+    Distributing,
     Packaged,
     // Read legacy task records without treating an old external submission as a current feature.
     #[serde(alias = "publishing")]
@@ -36,6 +37,16 @@ pub struct VideoTask {
     pub analysis_dir: Option<String>,
     #[serde(default)]
     pub analysis: Option<VideoAnalysis>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shot_plan: Vec<ShotChoice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub montage: Option<Montage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edit: Option<crate::studio::editor::Snapshot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub production: Option<crate::studio::Production>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deliveries: Vec<crate::studio::Delivery>,
     pub rendered_path: Option<String>,
     #[serde(default)]
     pub covers: Vec<Cover>,
@@ -64,6 +75,11 @@ impl VideoTask {
             tags: Vec::new(),
             analysis_dir: None,
             analysis: None,
+            shot_plan: Vec::new(),
+            montage: None,
+            edit: None,
+            production: None,
+            deliveries: Vec::new(),
             rendered_path: None,
             covers: Vec::new(),
             package_dir: None,
@@ -84,7 +100,9 @@ impl VideoTask {
     pub fn resting_stage(&self) -> Stage {
         if self.publish_manifest.is_some() {
             Stage::Packaged
-        } else if self.rendered_path.is_some() {
+        } else if self.rendered_path.is_some()
+            || ((self.montage.is_some() || self.edit.is_some()) && self.file_path.is_some())
+        {
             Stage::Ready
         } else if self.analysis.is_some() {
             Stage::Analyzed
@@ -105,6 +123,8 @@ pub struct Cover {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DouyinSource {
     pub video_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub music_label: Option<String>,
     pub duration_seconds: f64,
     pub width: u32,
     pub height: u32,
@@ -121,6 +141,8 @@ pub struct VideoAnalysis {
     pub frame_rate: Option<f64>,
     pub video_codec: Option<String>,
     pub has_audio: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio: Option<crate::audio::Profile>,
     pub scene_threshold: f64,
     #[serde(default = "legacy_minimum")]
     pub min_shot_seconds: f64,
@@ -131,7 +153,7 @@ fn legacy_minimum() -> f64 {
     0.8
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Shot {
     pub index: usize,
     pub start_seconds: f64,
@@ -140,8 +162,43 @@ pub struct Shot {
     pub keyframe_file: String,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+pub struct ShotChoice {
+    pub index: usize,
+    #[serde(default)]
+    pub keyword: String,
+    pub material_id: Option<uuid::Uuid>,
+    #[serde(default)]
+    pub in_seconds: f64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Montage {
+    pub reference_id: String,
+    pub aspect: String,
+    pub clips: Vec<Clip>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Clip {
+    pub index: usize,
+    pub start_seconds: f64,
+    pub end_seconds: f64,
+    pub material_id: uuid::Uuid,
+    pub name: String,
+    pub credit: String,
+    pub source_url: Option<String>,
+    pub in_seconds: f64,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PublishManifest {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edit_files: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edit: Option<crate::studio::editor::Snapshot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub montage: Option<Montage>,
     #[serde(default)]
     pub revision: Option<uuid::Uuid>,
     pub schema: String,
@@ -165,6 +222,8 @@ pub struct PublishManifest {
 pub struct ResolveRequest {
     pub link: String,
     pub rights_confirmed: bool,
+    #[serde(default)]
+    pub selected: Vec<uuid::Uuid>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -174,6 +233,7 @@ pub struct RenderRequest {
 
 #[derive(Debug, Deserialize)]
 pub struct AnalyzeRequest {
+    pub expected_updated_at: Option<DateTime<Utc>>,
     pub scene_threshold: Option<f64>,
     pub min_shot_seconds: Option<f64>,
 }

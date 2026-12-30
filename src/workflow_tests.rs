@@ -28,6 +28,60 @@ fn png(w: u32, h: u32) -> Vec<u8> {
 }
 
 #[tokio::test]
+async fn batch_reuses_selected_douyin_work_before_downloading() -> anyhow::Result<()> {
+    let root = TestRoot(std::env::temp_dir().join(uuid::Uuid::new_v4().to_string()));
+    let config = Config {
+        data_dir: root.0.clone(),
+        ffmpeg_command: String::new(),
+        ffprobe_command: String::new(),
+        upload_max_bytes: 1024 * 1024,
+    };
+    config.prepare().await?;
+    let store = TaskStore::load(root.0.join("tasks.json")).await?;
+    let mut task = VideoTask::new(Stage::Imported, "本机已选".to_owned());
+    let src = root.0.join("media/test.mp4");
+    tokio::fs::write(&src, b"test").await?;
+    task.file_path = Some(src.display().to_string());
+    task.douyin = Some(crate::models::DouyinSource {
+        video_id: "1234567890123456789".to_owned(),
+        music_label: None,
+        duration_seconds: 1.,
+        width: 30,
+        height: 30,
+        size: 4,
+    });
+    let task = store.save(task).await?;
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let url = format!("http://{}/api/resolve", listener.local_addr()?);
+    let app = api::router(AppState {
+        publisher: Default::default(),
+        config: Arc::new(config),
+        store: store.clone(),
+    });
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let http = Client::builder().no_proxy().build()?;
+    let mut request = json!({"link":"https://www.douyin.com/?modal_id=1234567890123456789","rights_confirmed":false,"selected":[task.id]});
+    assert_eq!(
+        http.post(&url).json(&request).send().await?.status(),
+        StatusCode::BAD_REQUEST
+    );
+    request["rights_confirmed"] = json!(true);
+    let imported = http
+        .post(&url)
+        .json(&request)
+        .send()
+        .await?
+        .error_for_status()?
+        .json::<VideoTask>()
+        .await?;
+    assert_eq!(imported.id, task.id);
+    assert_eq!(imported.updated_at, task.updated_at);
+    assert_eq!(store.list().await.len(), 1);
+    server.abort();
+    Ok(())
+}
+
+#[tokio::test]
 async fn covers_and_latest_copy_survive_local_export() -> anyhow::Result<()> {
     let root = TestRoot(std::env::temp_dir().join(uuid::Uuid::new_v4().to_string()));
     let config = Config {
@@ -47,6 +101,7 @@ async fn covers_and_latest_copy_survive_local_export() -> anyhow::Result<()> {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let url = format!("http://{}/api/tasks/{}", listener.local_addr()?, task.id);
     let app = api::router(AppState {
+        publisher: Default::default(),
         config: Arc::new(config),
         store: store.clone(),
     });
@@ -184,4 +239,176 @@ fn legacy_records_with_no_covers_are_still_readable() {
             && manifest.covers.is_empty()
             && manifest.caption_file.is_none()
     );
+}
+
+// Opt in on machines with FFmpeg, FFprobe and libx264. Only generated
+// fixtures are used. CI can run the other workflow tests without codecs.
+#[tokio::test]
+#[ignore = "requires FFmpeg, FFprobe and libx264"]
+async fn shot_plan_exports_a_separate_silent_cut() -> anyhow::Result<()> {
+    use crate::models::{Shot, VideoAnalysis};
+    let root = TestRoot(
+        std::env::current_dir()?
+            .join("target")
+            .join(uuid::Uuid::new_v4().to_string()),
+    );
+    let mut cfg = Config::from_env()?;
+    cfg.data_dir = root.0.clone();
+    cfg.prepare().await?;
+    let path = root.0.join("tasks.json");
+    let store = TaskStore::load(path.clone()).await?;
+    let mut task = VideoTask::new(Stage::Analyzed, "参考".to_owned());
+    // The reference itself is deliberately absent. No frames or audio from it
+    // are needed to render a complete plan.
+    task.analysis = Some(VideoAnalysis {
+        schema: "frameflow.analysis.v1".into(),
+        source_file: "reference.mp4".into(),
+        duration_seconds: 1.1,
+        width: 640,
+        height: 360,
+        frame_rate: Some(30.),
+        video_codec: None,
+        has_audio: true,
+        audio: None,
+        scene_threshold: 0.24,
+        min_shot_seconds: 0.45,
+        shots: vec![
+            Shot {
+                index: 1,
+                start_seconds: 0.,
+                end_seconds: 0.55,
+                duration_seconds: 0.55,
+                keyframe_file: "shot-0001.jpg".into(),
+            },
+            Shot {
+                index: 2,
+                start_seconds: 0.55,
+                end_seconds: 1.1,
+                duration_seconds: 0.55,
+                keyframe_file: "shot-0002.jpg".into(),
+            },
+        ],
+    });
+    let task = store.save(task).await?;
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let base = format!("http://{}/api", listener.local_addr()?);
+    let api = format!("{base}/tasks/{}", task.id);
+    let app = api::router(AppState {
+        publisher: Default::default(),
+        config: Arc::new(cfg.clone()),
+        store: store.clone(),
+    });
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let http = Client::builder().no_proxy().build()?;
+    let upload = |confirmed: bool| {
+        http.post(format!("{base}/materials")).multipart(
+            Form::new()
+                .text("rights_confirmed", confirmed.to_string())
+                .text("credit", "synthetic")
+                .part("file", Part::bytes(png(36, 48)).file_name("sky.png")),
+        )
+    };
+    assert_eq!(
+        upload(false).send().await?.status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert!(
+        std::fs::read_dir(root.0.join("materials"))?
+            .next()
+            .is_none()
+    );
+    let item = upload(true)
+        .send()
+        .await?
+        .error_for_status()?
+        .json::<serde_json::Value>()
+        .await?;
+    let id = item["id"].as_str().unwrap();
+    let url = format!("{api}/shot-plan");
+    let mut plan = json!({"expected_updated_at":task.updated_at,
+        "choices":[{"index":1,"material_id":id},{"index":2,"material_id":null}]});
+    let partial = http
+        .post(&url)
+        .json(&plan)
+        .send()
+        .await?
+        .error_for_status()?
+        .json::<VideoTask>()
+        .await?;
+    assert_eq!(
+        http.post(&url).json(&plan).send().await?.status(),
+        StatusCode::CONFLICT
+    );
+    let cut = |t: &VideoTask, rights: bool| {
+        http.post(format!("{api}/montage")).json(&json!({
+        "aspect":"square","rights_confirmed":rights,"expected_updated_at":t.updated_at}))
+    };
+    assert_eq!(
+        cut(&partial, true).send().await?.status(),
+        StatusCode::BAD_REQUEST
+    );
+    plan["expected_updated_at"] = json!(partial.updated_at);
+    plan["choices"][1]["material_id"] = json!(id);
+    let full = http
+        .post(&url)
+        .json(&plan)
+        .send()
+        .await?
+        .error_for_status()?
+        .json::<VideoTask>()
+        .await?;
+    assert_eq!(
+        cut(&full, false).send().await?.status(),
+        StatusCode::BAD_REQUEST
+    );
+    let child = cut(&full, true)
+        .send()
+        .await?
+        .error_for_status()?
+        .json::<VideoTask>()
+        .await?;
+    assert_ne!(child.id, task.id);
+    let mut done = child;
+    for _ in 0..300 {
+        if done.stage != Stage::Rendering {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        done = store.get(&done.id).await.unwrap();
+    }
+    assert_eq!(done.stage, Stage::Ready, "{:?}", done.last_error);
+    let output = tokio::process::Command::new(&cfg.ffprobe_command)
+        .args([
+            "-v",
+            "error",
+            "-count_frames",
+            "-show_entries",
+            "stream=codec_type,nb_read_frames,width",
+            "-of",
+            "json",
+        ])
+        .arg(done.file_path.as_ref().unwrap())
+        .output()
+        .await?;
+    let probe: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(probe["streams"].as_array().unwrap().len(), 1);
+    assert_eq!(probe["streams"][0]["nb_read_frames"], "33");
+    assert_eq!(probe["streams"][0]["width"], 1080);
+    let exported = http
+        .post(format!("{base}/tasks/{}/publish", done.id))
+        .json(&json!({"platforms":["douyin"],"rights_confirmed":true}))
+        .send()
+        .await?
+        .error_for_status()?
+        .json::<VideoTask>()
+        .await?;
+    assert_eq!(
+        exported.publish_manifest.unwrap().montage.unwrap().clips[0].credit,
+        "synthetic"
+    );
+    let restored = TaskStore::load(path).await?.get(&task.id).await.unwrap();
+    assert_eq!(restored.shot_plan.len(), 2);
+    assert!(restored.publish_manifest.is_none() && restored.rendered_path.is_none());
+    server.abort();
+    Ok(())
 }

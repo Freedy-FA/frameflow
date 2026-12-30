@@ -39,9 +39,12 @@ jobs:
           folder="Frameflow-v$version-${{ matrix.platform }}"
           mkdir "$folder" dist smoke
           cp README.md LICENSE .env.example "$folder/"
+          mkdir "$folder/docs"
+          cp docs/*.md "$folder/docs/"
           ext=""
           if [[ "$RUNNER_OS" == Windows ]]; then
             ext=".exe"
+            cp "启动AI工作台.cmd" "启动Frameflow.cmd" "$folder/"
           fi
           for bin in video-workbench frameflow frameflow-mcp; do
             cp "target/release/$bin$ext" "$folder/"
@@ -59,7 +62,16 @@ jobs:
           trap 'kill "$server" || true' EXIT
           curl --retry 8 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8787/ -o index.html
           grep -q Frameflow index.html
+          grep -q 'assets/editor.js' index.html
+          grep -q 'assets/rhythm.js' index.html
+          grep -q 'assets/distribution.js' index.html
+          curl -fsS http://127.0.0.1:8787/assets/distribution.js | grep 'createDistribution' >/dev/null
+          curl -fsS http://127.0.0.1:8787/assets/coast.jpg -o demo-cover.jpg
+          test -s demo-cover.jpg
+          curl -fsS -H 'X-Frameflow: studio' http://127.0.0.1:8787/api/studio/timelines | grep -Fq '[]'
           ./frameflow health | grep -q '"status": "ok"'
+          ./frameflow accounts | grep -q '"douyin"'
+          ./frameflow deliveries | grep -Fq '[]'
           echo '{"jsonrpc":"2.0","id":1,"method":"initialize"}' | ./frameflow-mcp | grep -q serverInfo
       - uses: actions/upload-artifact@v7
         with:

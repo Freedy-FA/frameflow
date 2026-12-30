@@ -25,3 +25,38 @@ jobs:
       - run: cargo test --locked
       - run: node --check web/app.js
       - run: node --check web/covers.js
+      - run: node --check web/materials.js
+      - run: node --check web/studio.js
+      - run: node --check web/drafts.js
+      - run: node --check web/episodes.js
+      - run: node --check web/reuse.js
+      - run: node --check web/distribution.js
+      - run: node --check src/studio/distribution/form.js
+      - run: node --check web/skills.js
+      - run: node --check web/rhythm.js
+      - run: node --check web/studies.js
+      - run: node --check web/editor.js
+      - run: node --check web/editor-live.js
+      - run: node --check web/editor-phrase.js
+      - run: node --check web/editor-cleanup.js
+      - run: node --check web/editor-voice.js
+      - name: Exercise local rendering, distribution and clients
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-cjk python3-requests python3-jsonschema
+          cargo build --locked --bins
+          /usr/bin/python3 tests/analysis_revision.py target/debug/video-workbench
+          /usr/bin/python3 tests/editor_smoke.py target/debug/video-workbench
+          /usr/bin/python3 tests/episodes.py target/debug/video-workbench
+          /usr/bin/python3 tests/editor_precision.py target/debug/video-workbench
+          /usr/bin/python3 tests/editor_story.py target/debug/video-workbench
+          /usr/bin/python3 tests/editor_motion.py target/debug/video-workbench
+          /usr/bin/python3 tests/editor_cutaways.py target/debug/video-workbench
+          /usr/bin/python3 tests/editor_phrase.py target/debug/video-workbench
+          /usr/bin/python3 tests/editor_cleanup.py target/debug/video-workbench
+          /usr/bin/python3 tests/editor_highlights.py target/debug/video-workbench
+          /usr/bin/python3 tests/studio_smoke.py target/debug/video-workbench
+      - name: Test publication forms on a loopback fixture
+        if: runner.os == 'Windows'
+        run: cargo test --locked --bin video-workbench isolated_browser -- --ignored --nocapture

@@ -81,7 +81,15 @@ pub async fn prepare_bundle(
         let video_bytes = tokio::fs::copy(source_video, bundle_dir.join(&video_file))
             .await
             .context("复制视频到发布包失败")?;
+        let edit_files = if let Some(edit) = &task.edit {
+            crate::studio::editor::handoff::write(&bundle_dir, edit, task).await?
+        } else {
+            vec![]
+        };
         let manifest = PublishManifest {
+            edit_files,
+            edit: task.edit.clone(),
+            montage: task.montage.clone(),
             revision: Some(revision),
             schema: "frameflow.publish-package.v2".to_owned(),
             task_id,

@@ -3,18 +3,22 @@ use std::path::Path;
 use anyhow::{Context, bail};
 use tokio::process::Command;
 
+pub fn dimensions(aspect: &str) -> anyhow::Result<(u32, u32)> {
+    Ok(match aspect {
+        "vertical" => (1080, 1920),
+        "square" => (1080, 1080),
+        "landscape" => (1920, 1080),
+        _ => bail!("aspect must be vertical, square, or landscape"),
+    })
+}
+
 pub async fn render(
     command: &str,
     input: &Path,
     output: &Path,
     aspect: &str,
 ) -> anyhow::Result<()> {
-    let (width, height) = match aspect {
-        "vertical" => (1080, 1920),
-        "square" => (1080, 1080),
-        "landscape" => (1920, 1080),
-        _ => bail!("aspect must be vertical, square, or landscape"),
-    };
+    let (width, height) = dimensions(aspect)?;
     if let Some(parent) = output.parent() {
         tokio::fs::create_dir_all(parent).await?;
     }

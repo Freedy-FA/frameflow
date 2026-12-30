@@ -2,4 +2,10 @@
 /data/*
 !/data/.gitkeep
 .env
+studio.private.json
+studio-*.private.tmp
+publish-profiles/
+publish-accounts.json
+publish-accounts.*.tmp
+__pycache__/
 *.log

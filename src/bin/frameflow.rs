@@ -34,6 +34,42 @@ enum Command {
     Health,
     /// List all saved video tasks.
     List,
+    /// Work with the same versioned, local timelines as the web editor.
+    #[command(subcommand)]
+    Timeline(Timeline),
+    /// List reusable video skills, including built-in styles.
+    Skills,
+    /// Describe previously analyzed videos and suggest a reusable video skill.
+    Study {
+        #[arg(required = true, num_args = 1..=24)]
+        references: Vec<String>,
+        /// Authorize sending reference samples to the configured models.
+        #[arg(long)]
+        model_consent: bool,
+        #[arg(long)]
+        transcribe: bool,
+        #[arg(long)]
+        listen: bool,
+    },
+    /// Save the reviewed rules from a study JSON file in the local skill library.
+    SaveSkill {
+        file: PathBuf,
+        #[arg(required = true, num_args = 1..=24)]
+        references: Vec<String>,
+        #[arg(long, default_value = "story", value_parser = ["story", "mood", "timing"])]
+        level: String,
+        #[arg(long, default_value = "vertical")]
+        aspect: Aspect,
+    },
+    /// Create a storyboard from a local video skill and a fresh topic.
+    PlanWithSkill {
+        id: String,
+        topic: String,
+        #[arg(long, default_value = "")]
+        notes: String,
+        #[arg(long)]
+        model_consent: bool,
+    },
     /// Read one task by ID.
     Get { id: String },
     /// Import a local video file.
@@ -48,6 +84,9 @@ enum Command {
     /// Analyze the imported video and detect shots.
     Analyze {
         id: String,
+        /// Exact updated_at from get. Required with a saved shot plan, which new cuts may clear.
+        #[arg(long)]
+        expected_updated_at: Option<String>,
         #[arg(long)]
         scene_threshold: Option<f64>,
         #[arg(long)]
@@ -65,6 +104,255 @@ enum Command {
     Render { id: String, aspect: Aspect },
     /// Build a local publishing package with a manifest.
     Publish(PublishArgs),
+    /// List local publication profiles and creator platforms.
+    Accounts,
+    /// List local distribution receipts, optionally for one account.
+    Deliveries {
+        #[arg(long)]
+        account: Option<uuid::Uuid>,
+    },
+    /// Cancel one waiting job. Does not stop uploads already in progress.
+    CancelDelivery { id: uuid::Uuid, job: uuid::Uuid },
+    /// Upload the saved task revision to selected accounts. Requires both approvals.
+    Dispatch {
+        id: uuid::Uuid,
+        #[arg(long = "account", required = true)]
+        accounts: Vec<uuid::Uuid>,
+        /// JSON object keyed by account UUID with optional title, description and tags.
+        #[arg(long)]
+        copies: Option<String>,
+        /// Exact updated_at from get, after reviewing the output and copy.
+        #[arg(long)]
+        expected_updated_at: String,
+        #[arg(long,value_parser=["assist","draft","publish"])]
+        mode: String,
+        #[arg(long,value_parser=["ai_generated","none"],default_value="ai_generated")]
+        creative_statement: String,
+        #[arg(long)]
+        rights_confirmed: bool,
+        /// Authorize this transfer and the selected final action.
+        #[arg(long)]
+        confirm_publish: bool,
+    },
+    /// Read back pending results from open creator pages without resubmitting.
+    Receipts { id: uuid::Uuid },
+}
+
+#[derive(Debug, Subcommand)]
+enum Timeline {
+    /// List projects or inspect one project by UUID.
+    Show {
+        id: Option<uuid::Uuid>,
+    },
+    /// Start a new project from a local video task.
+    New {
+        task: uuid::Uuid,
+        #[arg(long)]
+        original: bool,
+    },
+    /// Preview an offline edit proposal. Playhead is a zero-based 30 fps frame.
+    Suggest {
+        id: uuid::Uuid,
+        revision: u64,
+        prompt: String,
+        #[arg(long, default_value_t = 1)]
+        clip: usize,
+        #[arg(long, default_value_t = 0)]
+        playhead: u32,
+        /// Move unlocked layers with transcript and silence cuts.
+        #[arg(long)]
+        ripple: bool,
+        #[arg(long, default_value_t = 500)]
+        min_ms: u32,
+        #[arg(long, default_value_t = 100)]
+        edge_ms: u32,
+        #[arg(long, default_value_t = -45, allow_hyphen_values = true)]
+        threshold_db: i32,
+        /// Local material UUIDs for 按顺序配画面, 按台词配画面 or 按标记配画面.
+        #[arg(long, value_delimiter = ',')]
+        material: Vec<uuid::Uuid>,
+        /// One-based transcript lines. Omit to consider the whole transcript.
+        #[arg(long, value_delimiter = ',', requires = "material")]
+        line: Vec<usize>,
+        #[arg(long, requires = "material")]
+        inset: bool,
+        #[arg(long, requires = "material")]
+        fade: bool,
+        /// Choose a 1-based backing layer for 标记重音.
+        #[arg(long)]
+        backing: Option<usize>,
+        /// Minimum gap in frames between detected musical attacks.
+        #[arg(long, default_value_t = 18)]
+        gap: u32,
+    },
+    /// Find hesitation sounds, repeated words or specified terms. No edits.
+    Cleanup {
+        id: uuid::Uuid,
+        revision: u64,
+        #[arg(long, value_delimiter = ',')]
+        term: Vec<String>,
+        #[arg(long, value_delimiter = ',')]
+        line: Vec<usize>,
+        /// Locate word boundaries locally (up to 12 matching lines).
+        #[arg(long)]
+        align: bool,
+        /// Use saved subtitle accent intervals instead of running recognition.
+        #[arg(long, conflicts_with = "align")]
+        use_highlights: bool,
+        #[arg(long, value_parser=["zh","en","auto"])]
+        language: Option<String>,
+        #[arg(long)]
+        ripple: bool,
+    },
+    /// Inspect a subtitle's main-track levels and optional offline word timing.
+    Phrase {
+        id: uuid::Uuid,
+        revision: u64,
+        line: u64,
+        #[arg(long, default_value="zh",value_parser=["zh","en","auto"])]
+        language: String,
+    },
+    /// Draft timed captions locally, without changing the project.
+    Transcribe {
+        id: uuid::Uuid,
+        revision: u64,
+        #[arg(long, default_value="zh",value_parser=["zh","en","auto"])]
+        language: String,
+    },
+    /// Import UTF-8 SRT, a JSON operation array or a proposal with an ops field.
+    Apply {
+        id: uuid::Uuid,
+        revision: u64,
+        file: PathBuf,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Name this cut without consuming an undo step.
+    SaveVersion {
+        id: uuid::Uuid,
+        revision: u64,
+        name: String,
+    },
+    /// Restore a named cut by its original revision. Can be undone.
+    RestoreVersion {
+        id: uuid::Uuid,
+        revision: u64,
+        saved_revision: u64,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    Undo {
+        id: uuid::Uuid,
+        revision: u64,
+    },
+    Redo {
+        id: uuid::Uuid,
+        revision: u64,
+    },
+    /// Start an independent MP4 task, without publishing.
+    Export {
+        id: uuid::Uuid,
+        revision: u64,
+        #[arg(long)]
+        rights_confirmed: bool,
+    },
+}
+
+impl Timeline {
+    async fn run(self, client: &FrameflowClient) -> Result<serde_json::Value> {
+        match self {
+            Self::Show { id } => client.timelines(id).await,
+            Self::SaveVersion { id, revision, name } => client.edit_timeline(id, json!({"revision":revision,"version":{"action":"save","name":name}})).await,
+            Self::RestoreVersion { id, revision, saved_revision, dry_run } => client.edit_timeline(id, json!({"revision":revision,"version":{"action":"restore","revision":saved_revision},"dry_run":dry_run})).await,
+            Self::New { task, original } => client.new_timeline(task, original).await,
+            Self::Cleanup { id, revision, term, line, align, use_highlights, language, ripple } => client.inspect_cleanup(id, json!({
+                "revision":revision,"terms":term,"lines":line,"align":align,"use_highlights":use_highlights,"language":language,"ripple":ripple
+            })).await,
+            Self::Phrase { id, revision, line, language } => client.phrase_timing(id, revision, line, &language).await,
+            Self::Transcribe {
+                id,
+                revision,
+                language,
+            } => client.transcribe_timeline(id, revision, &language).await,
+            Self::Suggest {
+                id,
+                revision,
+                prompt,
+                clip,
+                playhead,
+                ripple,
+                min_ms,
+                edge_ms,
+                threshold_db,
+                material,
+                line,
+                inset,
+                fade,
+                backing,
+                gap,
+            } => client
+                .suggest_edit(
+                    id,
+                    json!({"revision":revision,"prompt":prompt,"clip":clip,"playhead":playhead,"ripple":ripple,
+                        "accents":{"index":backing,"gap":gap},
+                        "broll":(!material.is_empty()).then(||json!({"sources":material.iter().map(|id|json!({"material":id})).collect::<Vec<_>>(),
+                            "lines":line,"inset":inset,"fade":fade})),
+                        "silence":{"min_ms":min_ms,"edge_ms":edge_ms,"threshold_db":threshold_db}}),
+                )
+                .await,
+            Self::Apply {
+                id,
+                revision,
+                file,
+                dry_run,
+            } => {
+                let text = tokio::fs::read_to_string(&file).await?;
+                if file
+                    .extension()
+                    .is_some_and(|v| v.eq_ignore_ascii_case("srt"))
+                {
+                    return client.edit_timeline(id, json!({"revision":revision,"ops":[{"op":"import_srt","srt":text}],"dry_run":dry_run})).await;
+                }
+                let body: serde_json::Value =
+                    serde_json::from_str(text.trim_start_matches('\u{feff}'))?;
+                if let Some(v) = body.get("project_id")
+                    && v != &json!(id)
+                {
+                    bail!("proposal belongs to another project");
+                }
+                if let Some(v) = body.get("revision")
+                    && v != revision
+                {
+                    bail!("proposal revision mismatch");
+                }
+                let ops = body.get("ops").unwrap_or(&body);
+                if !ops.is_array() {
+                    bail!("expected an array of edit operations");
+                }
+                client
+                    .edit_timeline(id, json!({"revision":revision,"ops":ops,"dry_run":dry_run}))
+                    .await
+            }
+            Self::Undo { id, revision } => {
+                client
+                    .edit_timeline(id, json!({"revision":revision,"history":"undo"}))
+                    .await
+            }
+            Self::Redo { id, revision } => {
+                client
+                    .edit_timeline(id, json!({"revision":revision,"history":"redo"}))
+                    .await
+            }
+            Self::Export {
+                id,
+                revision,
+                rights_confirmed,
+            } => {
+                require_rights(rights_confirmed)?;
+                client.export_timeline(id, revision).await
+            }
+        }
+    }
 }
 
 #[derive(Debug, Args)]
@@ -119,6 +407,70 @@ async fn main() -> Result<()> {
     let result = match cli.command {
         Command::Health => client.get("/api/health").await?,
         Command::List => client.get("/api/tasks").await?,
+        Command::Timeline(timeline) => timeline.run(&client).await?,
+        Command::Skills => client.video_skills().await?,
+        Command::Accounts => client.accounts().await?,
+        Command::Deliveries { account } => client.deliveries(account).await?,
+        Command::CancelDelivery { id, job } => client.cancel_delivery(id, job).await?,
+        Command::Receipts { id } => client.receipts(id).await?,
+        Command::Dispatch {
+            id,
+            accounts,
+            copies,
+            expected_updated_at,
+            mode,
+            creative_statement,
+            rights_confirmed,
+            confirm_publish,
+        } => {
+            let copies = copies
+                .as_deref()
+                .map(serde_json::from_str::<serde_json::Value>)
+                .transpose()?;
+            client
+                .dispatch(
+                    id,
+                    json!({
+                        "accounts":accounts,"copies":copies,"expected_updated_at":expected_updated_at,"mode":mode,
+                        "creative_statement":creative_statement,"rights_confirmed":rights_confirmed,
+                        "confirm_publish":confirm_publish
+                    }),
+                )
+                .await?
+        }
+        Command::Study {
+            references,
+            model_consent,
+            transcribe,
+            listen,
+        } => {
+            client
+                .study_videos(&references, model_consent, transcribe, listen)
+                .await?
+        }
+        Command::SaveSkill {
+            file,
+            references,
+            level,
+            aspect,
+        } => {
+            let source = tokio::fs::read_to_string(file).await?;
+            let data: serde_json::Value =
+                serde_json::from_str(source.trim_start_matches('\u{feff}'))?;
+            client
+                .save_video_skill(&references, &data["rules"], &level, aspect.as_str())
+                .await?
+        }
+        Command::PlanWithSkill {
+            id,
+            topic,
+            notes,
+            model_consent,
+        } => {
+            client
+                .plan_with_skill(&id, &topic, &notes, model_consent)
+                .await?
+        }
         Command::Get { id } => client.get(&format!("/api/tasks/{id}")).await?,
         Command::Import(args) => {
             require_rights(args.rights_confirmed)?;
@@ -145,14 +497,18 @@ async fn main() -> Result<()> {
         }
         Command::Analyze {
             id,
+            expected_updated_at,
             scene_threshold,
             min_shot_seconds,
-        } => client
-            .post(
-                &format!("/api/tasks/{id}/analyze"),
-                json!({ "scene_threshold": scene_threshold, "min_shot_seconds":min_shot_seconds }),
-            )
-            .await?,
+        } => {
+            client
+                .post(
+                    &format!("/api/tasks/{id}/analyze"),
+                    json!({ "expected_updated_at": expected_updated_at,
+                    "scene_threshold": scene_threshold, "min_shot_seconds": min_shot_seconds }),
+                )
+                .await?
+        }
         Command::Covers {
             id,
             portrait,

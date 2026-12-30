@@ -6,6 +6,8 @@
     <meta name="theme-color" content="#f5f3ee" />
     <title>Frameflow · 本地视频工作台</title>
     <link rel="stylesheet" href="/assets/app.css" />
+    <link rel="stylesheet" href="/assets/studio.css" />
+    <link rel="stylesheet" href="/assets/editor.css" />
   </head>
   <body>
     <div class="app-shell">
@@ -15,10 +17,16 @@
           <span>frameflow<small>VIDEO WORKBENCH</small></span>
         </a>
         <div class="nav-label">工作区</div>
-        <a class="nav-item active" href="#workspace"><span class="nav-icon">▦</span>工作台</a>
+        <a class="nav-item active" href="#workspace"><span class="nav-icon">▦</span>创作起点</a>
+        <button class="nav-item" data-editor aria-label="打开时间线剪辑"><span class="nav-icon">✂</span>时间线剪辑</button>
+        <button class="nav-item" data-library aria-label="打开视频 Skill 库"><span class="nav-icon">◇</span>Skill 库<span class="nav-count" id="skill-count">0</span></button>
+        <button class="nav-item" data-studies><span class="nav-icon">▤</span>复述记录</button>
+        <a class="nav-item" href="#media"><span class="nav-icon">◫</span>单片工具</a>
+        <button class="nav-item" data-publisher><span class="nav-icon">↗</span>分发中心</button>
+        <button class="nav-item" data-settings><span class="nav-icon">⚙</span>模型设置</button>
         <a class="nav-item" href="#tasks"><span class="nav-icon">◷</span>任务队列<span class="nav-count" id="task-count">0</span></a>
         <div class="sidebar-bottom">
-          <div class="local-card"><span class="local-dot"></span><div><b>本机运行</b><small>素材与记录保存在本地</small></div></div>
+          <div class="local-card"><span class="local-dot"></span><div><b>本机工作台</b><small>AI 分析与分发按需联网</small></div></div>
           <div class="version">FRAMEFLOW <span>v0.1.0</span></div>
         </div>
       </aside>
@@ -29,7 +37,28 @@
           <div class="topbar-right"><span class="server-status" id="server-status"><i></i>正在连接本地服务</span><button class="icon-button" id="refresh" title="刷新任务">↻</button></div>
         </header>
 
-        <div class="section-heading"><h2>视频素材</h2></div>
+        <section id="studio" class="studio" aria-label="AI 视频创作">
+          <div class="st-heading">
+            <div><div class="eyebrow">FRAMEFLOW STUDIO</div><h1>视频创作</h1></div>
+            <div class="st-row"><button class="mini-button publish" data-editor>✂&nbsp; 时间线剪辑</button><button class="mini-button" data-library>◇&nbsp; Skill 库</button>
+              <button class="mini-button" data-publisher>↗ 分发中心</button>
+              <button class="mini-button" data-settings><span id="st-config"></span>模型设置</button></div>
+          </div>
+          <div class="episode-start">
+            <button data-start="episode"><span aria-hidden="true">↗</span><span><b>做下一期</b><small>沿用上期剪法，换成本期内容</small></span></button>
+            <button data-start="speech"><span aria-hidden="true">≋</span><span><b>剪口播</b><small>视频、录音或 SRT 均可开始</small></span></button>
+            <button data-start="example"><span aria-hidden="true">▷</span><span><b>试剪示例</b><small>海岬的一天 · 9 秒</small></span></button>
+          </div>
+          <div class="st-row draft-bar"><div id="editor-check">正在检查本机剪辑环境…</div>
+            <div class="st-row"><button class="text-button" id="draft-state" hidden></button>
+            <button class="mini-button" id="draft-library">分镜草稿与版本</button></div></div>
+          <div class="st-paper">
+            <nav id="st-steps" aria-label="创作进度"></nav>
+            <div id="st-body"></div>
+            <div id="st-status" role="status" hidden></div>
+          </div>
+        </section>
+        <div class="section-heading" id="media"><h2>单片工具</h2></div>
 
         <section class="workflow-grid">
           <article class="panel parser-panel">
@@ -95,8 +124,144 @@
         <button type="button" class="mini-button primary" id="save-covers" disabled>保存封面</button>
       </div>
     </dialog>
+    <dialog id="material-editor" aria-labelledby="material-heading">
+      <header class="editor-heading">
+        <div><h2 id="material-heading">按镜头配素材</h2><div id="material-title" class="subtle"></div></div>
+        <button type="button" class="icon-button" data-do="close" aria-label="关闭配素材窗口">×</button>
+      </header>
+      <div class="material-layout">
+        <section class="shot-rail" aria-label="全部参考镜头">
+          <div class="flow-row"><strong id="assigned-count"></strong><button class="text-button" data-do="next">下个缺口 ↓</button></div>
+          <progress id="assigned-progress" aria-label="素材完成进度"></progress>
+          <div id="rail-list"></div>
+        </section>
+        <section class="material-main">
+          <div class="compare-shots" id="compare-shots"></div>
+          <div class="flow-row" id="choice-tools"></div>
+          <div class="flow-row material-tabs">
+            <button data-tab="library">素材库</button><button data-tab="stock">在线找素材</button><button data-tab="upload">＋ 批量导入</button>
+            <button class="mini-button" data-do="match" title="保留已选素材，按关键词、画面色彩、比例和时长匹配缺口">自动匹配</button>
+          </div>
+          <div class="flow-row" id="material-search">
+            <input id="shot-keyword" type="text" maxlength="100" aria-label="当前镜头关键词" placeholder="当前镜头关键词，如 雪山 或 snowy mountains">
+            <select id="stock-source" aria-label="在线素材来源">
+              <option value="commons_video">Commons 视频</option>
+              <option value="commons_photo">Commons 图片</option>
+              <option value="pexels">Pexels 视频</option>
+            </select>
+            <button data-do="search" class="mini-button primary">搜索</button>
+          </div>
+          <div id="material-guide" class="subtle"></div>
+          <div id="material-results"></div>
+          <div id="material-upload" hidden>
+            <label for="material-credit">来源或授权备注（可选，本批共用）</label>
+            <input id="material-credit" maxlength="500" placeholder="如 自摄 · 青岛，或作者、来源页、许可名称">
+            <label class="drop-zone" for="material-files">
+              <input type="file" id="material-files" multiple accept=".mp4,.mov,.m4v,.webm,.mkv,.avi,.ogv,.ogg,.jpg,.jpeg,.png">
+              <strong>选择视频或图片，可多选</strong>
+              <span class="subtle">MP4 · MOV · WebM · MKV · AVI · OGV · JPG · PNG</span>
+            </label>
+            <p class="subtle">文件保存在本机素材库，所有任务都可以使用。单个文件导入后会优先填入当前空镜头。</p>
+          </div>
+        </section>
+      </div>
+      <footer>
+        <div class="flow-row">
+          <label class="check-row"><input id="material-rights" type="checkbox"><span>我已核对来源和许可，有权导入并使用所选素材。</span></label>
+          <button class="text-button" data-do="export">导出镜头清单 ↓</button>
+        </div>
+        <div class="flow-row">
+          <span role="status" id="material-status"></span>
+          <select id="cut-aspect" aria-label="粗剪画幅">
+            <option value="vertical">9:16 竖屏</option><option value="landscape">16:9 横屏</option><option value="square">1:1 方形</option>
+          </select>
+          <button class="mini-button" data-do="save">保存方案</button>
+          <button class="mini-button publish" data-do="create">生成静音粗剪</button>
+        </div>
+      </footer>
+    </dialog>
     <div id="toast" class="toast" role="status"></div>
+    <dialog id="st-settings" class="studio st-modal" aria-labelledby="st-settings-title">
+      <div class="editor-heading"><h2 id="st-settings-title">模型设置</h2><button class="icon-button" data-dismiss aria-label="关闭">×</button></div>
+      <form autocomplete="off" id="st-settings-form">
+        <div class="st-subhead">OpenAI 兼容接口 <small>所有模型共用地址和密钥</small></div>
+        <div class="st-grid">
+          <label>接口根地址<input name="base_url" type="url" placeholder="https://example.com/v1"></label>
+          <label>API Key<input name="api_key" type="password" autocomplete="new-password" placeholder="本地模型可留空"></label>
+          <label>视觉模型 · 风格分析<input name="vision" placeholder="支持图片的模型 ID"></label>
+          <label>文本模型 · 分镜<input name="text" placeholder="留空时沿用视觉模型"></label>
+          <label>思考强度 · reasoning_effort<select name="reasoning_effort"><option value="">由模型决定</option><option>none</option><option>minimal</option><option>low</option><option>medium</option><option>high</option><option>xhigh</option></select></label>
+        </div>
+        <label class="st-check"><input type="checkbox" name="clear_api">清除已存的模型密钥</label>
+        <details class="st-block"><summary>声音分析、转写、配音与画面生成 <small>可选</small></summary>
+          <div class="st-grid">
+            <label>语音转写模型<input name="asr" placeholder="audio/transcriptions"></label>
+            <label>BGM 听辨模型<input name="listening" placeholder="支持 input_audio 的聊天模型"></label>
+            <label>语音合成模型<input name="speech" placeholder="audio/speech"></label>
+            <label>配音音色<input name="voice" placeholder="音色 ID"></label>
+            <label>生图模型<input name="image" placeholder="images/generations · b64_json"></label>
+            <label>视频模型<input name="video" placeholder="videos · 异步生成"></label>
+          </div>
+        </details>
+        <p>Windows 使用当前用户的系统加密保护配置。其他系统请妥善保管本机配置文件。留空保留原值，更换地址会清除对应旧密钥。</p>
+        <div role="status" id="st-setting-msg"></div>
+        <footer class="st-row"><button type="button" class="mini-button" id="st-test">用测试图验证视觉模型</button><button type="submit" class="mini-button publish">保存设置</button></footer>
+      </form>
+    </dialog>
+    <dialog id="pub-hub" class="studio st-modal" aria-labelledby="pub-title">
+      <header class="editor-heading"><h2 id="pub-title">分发中心</h2><button type="button" class="icon-button" data-close aria-label="关闭分发中心">×</button></header>
+      <div class="st-row pub-tools">
+        <div class="pub-tabs"><button type="button" data-tab="accounts" aria-pressed="true">平台账号</button><button type="button" data-tab="history" aria-pressed="false">分发记录</button></div>
+        <button type="button" class="mini-button" data-reload>刷新</button>
+      </div>
+      <div data-hub-message role="status" hidden></div>
+      <div data-content></div>
+    </dialog>
+    <dialog id="pub-resolve" class="studio st-modal" aria-labelledby="pub-verify-title"></dialog>
+    <dialog id="st-send" class="studio st-modal" aria-labelledby="st-send-title"></dialog>
+    <dialog id="st-skills" class="studio st-modal" aria-labelledby="st-skills-title">
+      <header class="editor-heading"><h2 id="st-skills-title">视频 Skill 库</h2><button class="icon-button" data-dismiss aria-label="关闭 Skill 库">×</button></header>
+        <div class="sk-tools"><label><input id="st-filter" type="search" aria-label="搜索 Skill" placeholder="搜索名称、风格或剪辑手法"></label>
+          <button class="mini-button" id="st-import-skill" title="仅支持 Frameflow 导出的 SKILL.md">导入 SKILL.md</button>
+          <input type="file" accept=".md,text/markdown" hidden id="st-skill-file">
+          <button class="mini-button publish" id="st-create-skill">＋ 新建 Skill</button></div>
+      <div id="st-catalog"></div>
+      <div role="status" class="st-warning" hidden></div>
+    </dialog>
+      <dialog id="st-studies" class="studio st-modal" aria-labelledby="st-studies-title">
+        <header class="editor-heading"><h2 id="st-studies-title">复述记录</h2><button class="icon-button" data-dismiss aria-label="关闭复述记录">×</button></header>
+        <p>本机保存的逐片复述与采样时间。打开记录可以继续提炼 Skill，无需再次调用模型。</p>
+        <label><input type="search" aria-label="搜索复述记录" placeholder="搜索风格、内容或原片标题"></label>
+        <div class="sk-records"></div>
+        <div role="status" class="st-warning" hidden></div>
+      </dialog>
+    <dialog id="st-drafts" class="studio st-modal" aria-labelledby="draft-title">
+      <header class="editor-heading"><h2 id="draft-title">分镜草稿与版本</h2><button class="icon-button" data-dismiss aria-label="关闭分镜草稿">×</button></header>
+      <div class="draft-content">
+        <p>自动保存当前分镜。打开命名版本会另存一份，做下一期只沿用节奏、调色和画幅。</p>
+        <form class="st-row"><input name="version" aria-label="分镜版本名" maxlength="60" placeholder="例如　竖版定稿" required><button type="submit" class="st-main">保留当前版</button></form>
+        <input type="search" aria-label="查找分镜" placeholder="搜索标题、主题或版本名">
+        <div class="draft-list"></div>
+      </div>
+      <div role="status"></div>
+    </dialog>
+    <dialog id="st-rule-editor" class="studio st-modal" aria-labelledby="st-editor-title"></dialog>
+    <dialog id="st-audition" class="studio st-modal" aria-labelledby="st-compare-title"></dialog>
     <script src="/assets/covers.js" defer></script>
+    <script src="/assets/materials.js" defer></script>
     <script src="/assets/app.js" defer></script>
+    <script src="/assets/skills.js" defer></script>
+    <script src="/assets/rhythm.js" defer></script>
+      <script src="/assets/studies.js" defer></script>
+    <script src="/assets/distribution.js" defer></script>
+    <script src="/assets/drafts.js" defer></script>
+    <script src="/assets/reuse.js" defer></script>
+    <script src="/assets/episodes.js" defer></script>
+    <script src="/assets/studio.js" defer></script>
+    <script src="/assets/editor-live.js" defer></script>
+    <script src="/assets/editor-phrase.js" defer></script>
+    <script src="/assets/editor-cleanup.js" defer></script>
+    <script src="/assets/editor-voice.js" defer></script>
+    <script src="/assets/editor.js" defer></script>
   </body>
 </html>

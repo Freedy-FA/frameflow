@@ -28,6 +28,242 @@ impl FrameflowClient {
         self.read_json(response).await
     }
 
+    pub async fn video_skills(&self) -> Result<Value> {
+        self.studio_get("/api/studio/skills").await
+    }
+
+    pub async fn accounts(&self) -> Result<Value> {
+        self.studio_get("/api/studio/accounts").await
+    }
+
+    pub async fn deliveries(&self, account: Option<uuid::Uuid>) -> Result<Value> {
+        let query = account
+            .map(|id| format!("?account_id={id}"))
+            .unwrap_or_default();
+        self.studio_get(&format!("/api/studio/deliveries{query}"))
+            .await
+    }
+
+    pub async fn cancel_delivery(&self, id: uuid::Uuid, job: uuid::Uuid) -> Result<Value> {
+        self.studio_post(
+            &format!("/api/studio/{id}/deliveries/{job}/cancel"),
+            json!({}),
+        )
+        .await
+    }
+
+    pub async fn receipts(&self, id: uuid::Uuid) -> Result<Value> {
+        self.studio_post(&format!("/api/studio/{id}/receipts"), json!({}))
+            .await
+    }
+
+    pub async fn dispatch(&self, id: uuid::Uuid, request: Value) -> Result<Value> {
+        if request["rights_confirmed"] != true || request["confirm_publish"] != true {
+            bail!("rights_confirmed and confirm_publish must both be true to upload this video");
+        }
+        let ids = request["accounts"]
+            .as_array()
+            .context("expected account IDs")?;
+        if !(1..=16).contains(&ids.len()) {
+            bail!("select 1 to 16 distribution accounts");
+        }
+        if !matches!(
+            request["mode"].as_str(),
+            Some("assist" | "draft" | "publish")
+        ) || !matches!(
+            request["creative_statement"].as_str(),
+            Some("ai_generated" | "none")
+        ) {
+            bail!("choose an explicit mode and creative_statement");
+        }
+        let mut copies = match request.get("copies") {
+            None | Some(Value::Null) => Default::default(),
+            Some(v) => v
+                .as_object()
+                .context("expected copies keyed by selected account ID")?
+                .clone(),
+        };
+        let registry = self.accounts().await?;
+        let rows = registry["accounts"]
+            .as_array()
+            .context("invalid account registry")?;
+        let mut targets = Vec::new();
+        for key in ids {
+            let row = rows
+                .iter()
+                .find(|row| row["id"] == *key && row["enabled"] == true)
+                .context("unknown or disabled account, refresh the account list")?;
+            let mut target =
+                json!({"account_id":key,"platform":row["platform"],"label":row["label"]});
+            if let Some(copy) = copies.remove(key.as_str().context("expected account UUID")?) {
+                for (field, value) in copy.as_object().context("expected a copy object")? {
+                    if !matches!(field.as_str(), "title" | "description" | "tags")
+                        || value.is_null()
+                    {
+                        bail!("only title, description and tags can be customized");
+                    }
+                    target[field] = value.clone();
+                }
+            }
+            targets.push(target);
+        }
+        if !copies.is_empty() {
+            bail!("copies must only reference selected accounts");
+        }
+        self.studio_post(
+            &format!("/api/studio/{id}/dispatch"),
+            json!({
+                "expected_updated_at":request["expected_updated_at"], "targets":targets,
+                "mode":request["mode"], "creative_statement":request["creative_statement"],
+                "rights_confirmed":true, "confirm_publish":true
+            }),
+        )
+        .await
+    }
+
+    async fn studio_get(&self, path: &str) -> Result<Value> {
+        let response = self
+            .http
+            .get(self.url(path))
+            .header("X-Frameflow", "studio")
+            .send()
+            .await?;
+        self.read_json(response).await
+    }
+
+    async fn studio_post(&self, path: &str, body: Value) -> Result<Value> {
+        let response = self
+            .http
+            .post(self.url(path))
+            .header("X-Frameflow", "studio")
+            .json(&body)
+            .send()
+            .await?;
+        self.read_json(response).await
+    }
+
+    pub async fn timelines(&self, id: Option<uuid::Uuid>) -> Result<Value> {
+        let path = id.map_or_else(
+            || "/api/studio/timelines".to_owned(),
+            |id| format!("/api/studio/timelines/{id}"),
+        );
+        self.studio_get(&path).await
+    }
+
+    pub async fn new_timeline(&self, task: uuid::Uuid, original: bool) -> Result<Value> {
+        self.studio_post(
+            "/api/studio/timelines",
+            json!({"kind":"task","id":task,"original":original}),
+        )
+        .await
+    }
+
+    pub async fn edit_timeline(&self, id: uuid::Uuid, changes: Value) -> Result<Value> {
+        self.studio_post(&format!("/api/studio/timelines/{id}"), changes)
+            .await
+    }
+
+    pub async fn suggest_edit(&self, id: uuid::Uuid, request: Value) -> Result<Value> {
+        self.studio_post(&format!("/api/studio/timelines/{id}/suggest"), request)
+            .await
+    }
+
+    pub async fn inspect_cleanup(&self, id: uuid::Uuid, request: Value) -> Result<Value> {
+        self.studio_post(&format!("/api/studio/timelines/{id}/cleanup"), request)
+            .await
+    }
+
+    pub async fn phrase_timing(
+        &self,
+        id: uuid::Uuid,
+        revision: u64,
+        line: u64,
+        language: &str,
+    ) -> Result<Value> {
+        self.studio_post(
+            &format!("/api/studio/timelines/{id}/phrase"),
+            json!({"revision":revision, "line":line, "language":language, "align":true}),
+        )
+        .await
+    }
+
+    pub async fn transcribe_timeline(
+        &self,
+        id: uuid::Uuid,
+        revision: u64,
+        language: &str,
+    ) -> Result<Value> {
+        self.studio_post(
+            &format!("/api/studio/timelines/{id}/transcribe"),
+            json!({"revision":revision,"language":language}),
+        )
+        .await
+    }
+
+    pub async fn export_timeline(&self, id: uuid::Uuid, revision: u64) -> Result<Value> {
+        self.studio_post(
+            &format!("/api/studio/timelines/{id}/export"),
+            json!({"revision":revision,"rights_confirmed":true}),
+        )
+        .await
+    }
+
+    pub async fn study_videos(
+        &self,
+        references: &[String],
+        consent: bool,
+        transcribe: bool,
+        listen: bool,
+    ) -> Result<Value> {
+        if !consent {
+            bail!("model_consent must be true to send reference samples to the configured model");
+        }
+        self.studio_post(
+            "/api/studio/style",
+            json!({ "references": references,
+            "consent": true, "transcribe": transcribe, "listen": listen }),
+        )
+        .await
+    }
+
+    pub async fn save_video_skill(
+        &self,
+        references: &[String],
+        rules: &Value,
+        level: &str,
+        aspect: &str,
+    ) -> Result<Value> {
+        self.studio_post(
+            "/api/studio/skills",
+            json!({ "references": references,
+            "rules": rules, "level": level, "aspect": aspect }),
+        )
+        .await
+    }
+
+    pub async fn plan_with_skill(
+        &self,
+        id: &str,
+        topic: &str,
+        notes: &str,
+        consent: bool,
+    ) -> Result<Value> {
+        if !consent {
+            bail!("model_consent must be true to send the skill and topic to the configured model");
+        }
+        let entries = self.video_skills().await?;
+        let entry = entries
+            .as_array()
+            .and_then(|a| a.iter().find(|e| e["id"] == id))
+            .context("unknown video skill")?;
+        self.studio_post(
+            "/api/studio/plan",
+            json!({ "skill":{"id":id,"revision":entry["revision"]},
+            "topic":topic, "notes":notes, "level":entry["level"], "aspect":entry["aspect"] }),
+        )
+        .await
+    }
+
     pub async fn import_video(
         &self,
         file: &Path,

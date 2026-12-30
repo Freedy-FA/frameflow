@@ -60,6 +60,7 @@ pub fn is_douyin(link: &Url) -> bool {
 fn allowed_redirect(url: &Url) -> bool {
     let host = url.host_str().unwrap_or_default();
     url.scheme() == "https"
+        && !url.path().to_ascii_lowercase().contains("/playwm/")
         && url.port().is_none()
         && url.username().is_empty()
         && url.password().is_none()
@@ -98,12 +99,18 @@ fn post_id(url: &Url) -> Result<&str> {
     let id = path
         .strip_prefix("share/video/")
         .or_else(|| path.strip_prefix("video/"))
+        .or_else(|| {
+            // A desktop URL can open an individual video over a profile or feed.
+            url.query()?
+                .split('&')
+                .find_map(|pair| pair.strip_prefix("modal_id="))
+        })
         .filter(|id| (10..=22).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit()))
         .context("请使用抖音单条公开视频的分享链接")?;
     Ok(id)
 }
 
-async fn resolve_id(client: &Client, link: &Url) -> Result<String> {
+pub async fn resolve_id(link: &Url) -> Result<String> {
     if link.host_str() != Some("v.douyin.com") {
         return Ok(post_id(link)?.to_owned());
     }
@@ -116,7 +123,7 @@ async fn resolve_id(client: &Client, link: &Url) -> Result<String> {
                 .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'),
         "无效的抖音短链接"
     );
-    let response = client
+    let response = client()?
         .get(format!("https://v.douyin.com/{key}/"))
         .timeout(Duration::from_secs(20))
         .send()
@@ -129,8 +136,26 @@ async fn resolve_id(client: &Client, link: &Url) -> Result<String> {
 struct Post {
     aweme_id: String,
     #[serde(default)]
+    music: Value,
+    #[serde(default)]
     desc: String,
     video: Video,
+}
+
+// The share page may label an original sound, a remix, or nothing at all.
+// Keep the attribution as text and never request a separate music asset.
+fn music_label(music: &Value) -> Option<String> {
+    let title = music["title"].as_str()?.trim();
+    if title.is_empty() {
+        return None;
+    }
+    let author = music["author"].as_str().unwrap_or_default().trim();
+    let label = if author.is_empty() {
+        title.to_owned()
+    } else {
+        format!("{title} · {author}")
+    };
+    Some(label.chars().take(160).collect())
 }
 
 #[derive(Deserialize)]
@@ -271,6 +296,7 @@ async fn save_video(
         path,
         DouyinSource {
             video_id: post.aweme_id.clone(),
+            music_label: music_label(&post.music),
             size,
             width: info.width,
             height: info.height,
@@ -288,9 +314,8 @@ fn check_duration(expected_ms: u64, actual: f64) -> Result<()> {
     Ok(())
 }
 
-pub async fn import(config: &Config, link: &Url) -> Result<VideoTask> {
+pub async fn import(config: &Config, id: String) -> Result<VideoTask> {
     let client = client()?;
-    let id = resolve_id(&client, link).await?;
     let post = fetch_post(&client, &id).await?;
     // Request the public playback stream by media ID, never the share page's export variant.
     let media = client
@@ -323,6 +348,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn keeps_only_public_music_attribution() {
+        let music = serde_json::json!({"title":" 原声 ","author":"创作者","play_url":"unrelated"});
+        assert_eq!(music_label(&music).as_deref(), Some("原声 · 创作者"));
+        assert!(music_label(&Value::Null).is_none());
+        assert!(music_label(&serde_json::json!({"title":" "})).is_none());
+    }
+
+    #[test]
     fn handles_raw_share_and_markdown() {
         let url = "https://v.douyin.com/KrKP5iAn7XY/";
         for text in [
@@ -350,7 +383,20 @@ mod tests {
         ] {
             assert!(!allowed_redirect(&Url::parse(url).unwrap()));
         }
+        assert!(!allowed_redirect(
+            &Url::parse("https://aweme.snssdk.com/aweme/v1/playwm/").unwrap()
+        ));
         assert!(post_id(&extract_link("https://www.douyin.com/user/123").unwrap()).is_err());
+        let modal =
+            extract_link("https://www.douyin.com/user/abc?x=1&modal_id=7698740522005008610")
+                .unwrap();
+        assert_eq!(post_id(&modal).unwrap(), "7698740522005008610");
+        for url in [
+            "https://www.douyin.com/?modal_id=oops",
+            "https://example.org/?modal_id=7698740522005008610",
+        ] {
+            assert!(post_id(&extract_link(url).unwrap()).is_err());
+        }
     }
 
     #[test]

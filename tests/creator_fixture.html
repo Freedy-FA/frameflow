@@ -1,0 +1,70 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Frameflow offline creator fixture</title>
+<div id="form"></div>
+<script>
+  const scenario=location.pathname.slice(1);
+  const root=document.querySelector("#form");
+  function formFor(platform) {
+    if(platform==="wechat_channels") return root.attachShadow({mode:"open"});
+    if(platform==="bilibili"){
+      const frame=document.createElement("iframe");
+      root.append(frame);
+      return frame.contentDocument.body;
+    }
+    return root;
+  }
+  const ui=formFor(scenario);
+  const headline={
+    douyin:'<input placeholder="填写作品标题">',
+    kuaishou:'',
+    wechat_channels:'<input placeholder="填写短标题有机会获得更多流量">',
+    bilibili:'<div class="input-instance"><input placeholder="请输入稿件标题"></div>',
+    baijiahao:'<div contenteditable="true" class="contentEditable"></div>',
+    toutiao:'<input placeholder="请输入 0～30 个字符">',
+    xiaohongshu:'<div class="titleInput"><input></div>',
+    tomato_video:'<input placeholder="请输入视频名称">'
+  }[scenario] ?? '<input name="title">';
+  const submit={bilibili:"立即投稿",wechat_channels:"发表"}[scenario]||"发布";
+  const aiLabel={douyin:"内容由AI生成", xiaohongshu:"笔记含AI合成内容", toutiao:"AI生成"}[scenario] || "含AI生成内容";
+  const desc=scenario==="kuaishou"?'<div id="work-description-edit" contenteditable="true"></div>':'<textarea name="description"></textarea>';
+  ui.innerHTML='<div class="upload-container"><input type="file" accept="video/*"></div><section hidden>'+
+    '<p>上传完成</p><div id="headline">'+headline+'</div>'+desc+
+    '<label>竖版<input type="file" accept="image/*" name="portrait"></label><label>横版<input type="file" accept="image/*" name="landscape"></label>'+
+    (scenario==="missing_statement"?'':'<select name="statement"><option>选择声明</option><option>'+aiLabel+'</option></select>')+
+    '<button>'+submit+'</button>'+(scenario==="duplicate_buttons"?'<button>发布</button>':'')+
+    (scenario==="no_draft"?'':'<button>保存草稿</button>')+'<div role="status"></div></section>';
+  const find=q=>ui.querySelector(q);
+  let clicks=0;
+  const file=find('input[type=file]');
+  file.onchange=()=>{find('section').hidden=false;};
+  if(scenario==="old_notice")find("[role=status]").textContent="发表成功";
+  if(scenario==="no_label")find("select").add(new Option("无需添加自主声明"));
+  if(scenario==="ai_selected"||scenario==="no_label")find("select").selectedIndex=1;
+  if(scenario==="late_error")find("select").onchange=()=>find("[role=status]").textContent="转码失败";
+  if(scenario==="swap_video"||scenario==="swap_cover")find("select").onchange=()=>{
+    const input=scenario==="swap_video"?file:find("[name=portrait]");
+    const changed=new DataTransfer();
+    changed.items.add(new File(["changed"],input.files[0].name));
+    input.files=changed.files;
+    input.dispatchEvent(new Event("change",{bubbles:true}));
+  };
+  if(scenario==="wrong_title")find('#headline input').onchange=e=>e.target.value="已被覆盖";
+  const read=el=>el?.value??el?.innerText;
+  window.observed=()=>{
+    const title=read(find("#headline>*:not(.input-instance):not(.titleInput),#headline input"));
+    const description=read(find("textarea,#work-description-edit"));
+    const actual=description.replace(/\r/g,"");
+    const blurb=(["wechat_channels","kuaishou"].includes(scenario)?"本机试片\n":"")+'本机测试\n含引号"\n#山海 #远方';
+    const ok=(scenario==="kuaishou" || title===({wrong_title:"已被覆盖",user_copy:"视频处理中"}[scenario]||"本机试片")) &&
+      actual===(scenario==="user_copy"?"扫码登录和上传中":blurb) && find("[name=portrait]").files.length===1 && find("[name=landscape]").files.length===1 &&
+      (scenario==="missing_statement" || find("select").selectedIndex===(scenario==="no_label"?2:1));
+    return {clicks,ok,title,description,file:file.files[0]?.name};
+  };
+  window.submitFixture=()=>find("button").click();
+  ui.querySelectorAll('button').forEach(b=>b.onclick=()=>{
+    clicks++;
+    find("[role=status]").textContent=b.textContent==="保存草稿"?"保存草稿成功":
+      scenario==="pending"?"已提交审核":"发布成功";
+  });
+</script>

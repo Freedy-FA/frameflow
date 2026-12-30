@@ -28,7 +28,14 @@ impl Config {
     }
 
     pub async fn prepare(&self) -> anyhow::Result<()> {
-        for subdir in ["media", "analysis", "renders", "covers", "packages"] {
+        for subdir in [
+            "media",
+            "analysis",
+            "renders",
+            "covers",
+            "packages",
+            "materials",
+        ] {
             tokio::fs::create_dir_all(self.data_dir.join(subdir)).await?;
         }
         Ok(())

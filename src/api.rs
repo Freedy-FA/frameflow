@@ -1,9 +1,11 @@
 use std::path::{Path, PathBuf};
 
+mod materials;
+
 use axum::{
     Json, Router,
     body::Body,
-    extract::{DefaultBodyLimit, Multipart, Path as AxumPath, State},
+    extract::{DefaultBodyLimit, Multipart, Path as AxumPath, Query, State},
     http::StatusCode,
     response::{Html, IntoResponse, Response},
     routing::{get, post},
@@ -30,6 +32,8 @@ const COVERS_JS: &str = include_str!("../web/covers.js");
 pub fn router(state: AppState) -> Router {
     let upload_limit = state.config.upload_max_bytes;
     Router::new()
+        .merge(crate::studio::routes())
+        .merge(materials::routes(upload_limit))
         .route("/", get(index))
         .route("/assets/app.css", get(stylesheet))
         .route("/assets/app.js", get(script))
@@ -207,6 +211,20 @@ async fn get_package_asset(
         ("manifest.json", "application/json; charset=utf-8")
     } else if asset == "caption.txt" && manifest.caption_file.as_deref() == Some("caption.txt") {
         ("caption.txt", "text/plain; charset=utf-8")
+    } else if manifest.edit_files.contains(&asset)
+        && matches!(
+            asset.as_str(),
+            "shots.tsv" | "subtitles.srt" | "review.txt" | "project.json"
+        )
+    {
+        (
+            asset.as_str(),
+            match asset.as_str() {
+                "project.json" => "application/json; charset=utf-8",
+                "shots.tsv" => "text/tab-separated-values; charset=utf-8",
+                _ => "text/plain; charset=utf-8",
+            },
+        )
     } else if manifest.covers.iter().any(|c| c.file == asset)
         && matches!(
             asset.as_str(),
@@ -295,7 +313,7 @@ fn bad(message: impl Into<String>) -> ApiError {
     ApiError::new(StatusCode::BAD_REQUEST, message)
 }
 fn conflict() -> ApiError {
-    ApiError::new(StatusCode::CONFLICT, "任务已更新，请刷新并核对文案后重试")
+    ApiError::new(StatusCode::CONFLICT, "任务已更新，请刷新并核对后重试")
 }
 fn check_revision(
     task: &VideoTask,
@@ -311,7 +329,7 @@ async fn editable_task(state: &AppState, id: &str) -> Result<VideoTask, ApiError
     let task = find_task(state, id).await?;
     if matches!(
         task.stage,
-        Stage::Analyzing | Stage::Rendering | Stage::Packaging
+        Stage::Analyzing | Stage::Rendering | Stage::Packaging | Stage::Distributing
     ) {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
@@ -321,13 +339,22 @@ async fn editable_task(state: &AppState, id: &str) -> Result<VideoTask, ApiError
     Ok(task)
 }
 
+#[derive(serde::Deserialize)]
+struct PreviewOptions {
+    original: Option<bool>,
+}
+
 async fn preview_video(
     State(state): State<AppState>,
     AxumPath(id): AxumPath<String>,
+    Query(options): Query<PreviewOptions>,
     request: axum::extract::Request,
 ) -> Result<Response, ApiError> {
     let task = find_task(&state, &id).await?;
-    let (file, dir) = if let Some(path) = task.rendered_path {
+    let (file, dir) = if let Some(path) = task
+        .rendered_path
+        .filter(|_| options.original != Some(true))
+    {
         (path, "renders")
     } else {
         (task.file_path.ok_or_else(|| bad("缺少视频文件"))?, "media")
@@ -535,7 +562,26 @@ async fn resolve_link(
             "仅支持抖音公开视频链接，其他素材请从本地导入",
         ));
     }
-    let task = providers::douyin::import(&state.config, &parsed)
+    if input.selected.len() > 24 {
+        return Err(bad("已选参考片最多 24 条"));
+    }
+    let id = providers::douyin::resolve_id(&parsed)
+        .await
+        .map_err(|error| ApiError::new(StatusCode::BAD_GATEWAY, error.to_string()))?;
+    // A short link and a desktop link may resolve to the same work. Reuse
+    // only an item from this selection, before requesting the media again.
+    for selected in &input.selected {
+        if let Some(task) = state.store.get(&selected.to_string()).await
+            && task.douyin.as_ref().is_some_and(|info| info.video_id == id)
+            && task
+                .file_path
+                .as_ref()
+                .is_some_and(|p| std::path::Path::new(p).is_file())
+        {
+            return Ok(Json(task));
+        }
+    }
+    let task = providers::douyin::import(&state.config, id)
         .await
         .map_err(|error| ApiError::new(StatusCode::BAD_GATEWAY, error.to_string()))?;
     save_task(&state, task).await.map(Json)
@@ -662,6 +708,15 @@ async fn start_analysis(
     Json(request): Json<AnalyzeRequest>,
 ) -> Result<Json<VideoTask>, ApiError> {
     let mut task = editable_task(&state, &id).await?;
+    // Legacy clients may still start an analysis without a revision, but
+    // replacing shot boundaries can discard a saved material selection.
+    if !task.shot_plan.is_empty() && request.expected_updated_at.is_none() {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "已有配素材方案，请核对任务后带上当前版本 expected_updated_at 再分析",
+        ));
+    }
+    check_revision(&task, request.expected_updated_at)?;
     let source = task
         .file_path
         .as_deref()
@@ -707,6 +762,13 @@ async fn start_analysis(
         };
         match result {
             Ok(log) => {
+                if task
+                    .analysis
+                    .as_ref()
+                    .is_none_or(|old| old.shots != log.shots)
+                {
+                    task.shot_plan.clear();
+                }
                 task.analysis_dir = Some(output_dir.display().to_string());
                 task.analysis = Some(log);
                 task.stage = task.resting_stage();

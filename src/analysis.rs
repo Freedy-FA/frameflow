@@ -39,7 +39,17 @@ pub async fn analyze(
 
     let media = probe(ffprobe, input).await?;
     let mut starts = vec![0.];
-    starts.extend(detect_cuts(ffmpeg, input, media.duration_seconds, threshold, minimum).await?);
+    starts.extend(
+        detect_cuts(
+            ffmpeg,
+            input,
+            media.duration_seconds,
+            threshold,
+            minimum,
+            None,
+        )
+        .await?,
+    );
 
     let source_file = input
         .file_name()
@@ -75,6 +85,17 @@ pub async fn analyze(
         bail!("the video did not yield any analyzable shots");
     }
 
+    // Keep usable video analysis even when a damaged or unsupported track fails.
+    let audio = if media.has_audio {
+        crate::audio::analyze(ffmpeg, input)
+            .await
+            .map_err(|e| {
+                tracing::warn!(%e, "audio profiling failed");
+            })
+            .ok()
+    } else {
+        None
+    };
     let analysis = VideoAnalysis {
         schema: "frameflow.analysis.v1".to_owned(),
         source_file,
@@ -84,6 +105,7 @@ pub async fn analyze(
         frame_rate: media.frame_rate.map(round3),
         video_codec: media.video_codec,
         has_audio: media.has_audio,
+        audio,
         scene_threshold: threshold,
         min_shot_seconds: minimum,
         shots,
@@ -99,13 +121,22 @@ pub(crate) struct ProbeResult {
     pub height: u32,
     frame_rate: Option<f64>,
     video_codec: Option<String>,
-    has_audio: bool,
+    pub has_audio: bool,
 }
 
 pub(crate) async fn probe(command: &str, input: &Path) -> anyhow::Result<ProbeResult> {
+    probe_media(command, input, false).await
+}
+
+pub(crate) async fn probe_media(
+    command: &str,
+    input: &Path,
+    material: bool,
+) -> anyhow::Result<ProbeResult> {
     let output = Command::new(command)
+        .args(if material { crate::materials::VIDEO_OPTIONS } else { &[] })
         .args(["-v", "error", "-show_entries"])
-        .arg("format=duration:stream=codec_type,codec_name,width,height,r_frame_rate")
+        .arg("format=duration:stream=codec_type,codec_name,width,height,r_frame_rate,duration:stream_side_data=rotation")
         .args(["-of", "json"])
         .arg(input)
         .output()
@@ -115,6 +146,10 @@ pub(crate) async fn probe(command: &str, input: &Path) -> anyhow::Result<ProbeRe
         bail!("FFprobe failed: {}", short_text(&output.stderr, 1600));
     }
     let root: Value = serde_json::from_slice(&output.stdout).context("decode FFprobe JSON")?;
+    parse_probe(&root, material)
+}
+
+fn parse_probe(root: &Value, material: bool) -> anyhow::Result<ProbeResult> {
     let streams = root
         .get("streams")
         .and_then(Value::as_array)
@@ -123,13 +158,25 @@ pub(crate) async fn probe(command: &str, input: &Path) -> anyhow::Result<ProbeRe
         .iter()
         .find(|stream| stream.get("codec_type").and_then(Value::as_str) == Some("video"))
         .context("source has no video stream")?;
-    let duration_seconds = root
-        .pointer("/format/duration")
+    let duration_seconds = video
+        .get("duration")
         .and_then(number_from_value)
+        .filter(|seconds| material && seconds.is_finite() && *seconds > 0.)
+        .or_else(|| root.pointer("/format/duration").and_then(number_from_value))
         .filter(|duration| duration.is_finite() && *duration > 0.0)
         .context("FFprobe returned no valid duration")?;
-    let width = video.get("width").and_then(Value::as_u64).unwrap_or(0) as u32;
-    let height = video.get("height").and_then(Value::as_u64).unwrap_or(0) as u32;
+    let mut width = video.get("width").and_then(Value::as_u64).unwrap_or(0) as u32;
+    let mut height = video.get("height").and_then(Value::as_u64).unwrap_or(0) as u32;
+    // Match FFmpeg's display orientation for reference shots and materials.
+    // Other stream side data can precede the display matrix.
+    if video
+        .get("side_data_list")
+        .and_then(Value::as_array)
+        .and_then(|items| items.iter().find_map(|item| item.get("rotation")?.as_i64()))
+        .is_some_and(|angle| angle.rem_euclid(180) == 90)
+    {
+        std::mem::swap(&mut width, &mut height);
+    }
     if width == 0 || height == 0 {
         bail!("FFprobe returned invalid video dimensions");
     }
@@ -245,21 +292,37 @@ fn record_peak(peaks: &mut Vec<(f64, f64)>, time: f64, score: f64, minimum: f64)
     }
 }
 
-async fn detect_cuts(
+/// Full-task analysis samples at 12 Hz. For an editor selection decode only
+/// the requested source range and locate cuts on the editor's 30 fps grid.
+pub(crate) async fn detect_cuts(
     command: &str,
     input: &Path,
     duration: f64,
     threshold: f64,
     minimum: f64,
+    selection_start: Option<f64>,
 ) -> anyhow::Result<Vec<f64>> {
-    let mut child = Command::new(command)
-        .args(["-nostdin", "-v", "error", "-i"])
+    let mut cmd = Command::new(command);
+    cmd.args(["-nostdin", "-v", "error"]);
+    let rate = if let Some(start) = selection_start {
+        cmd.args(crate::materials::VIDEO_OPTIONS).args([
+            "-ss",
+            &start.to_string(),
+            "-t",
+            &duration.to_string(),
+        ]);
+        30
+    } else {
+        SAMPLE_RATE
+    };
+    let mut child = cmd
+        .arg("-i")
         .arg(input)
         .args([
             "-map",
             "0:v:0",
             "-vf",
-            &format!("fps={SAMPLE_RATE},scale=64:36:flags=area"),
+            &format!("fps={rate},scale=64:36:flags=area"),
             "-pix_fmt",
             "rgb24",
             "-f",
@@ -288,7 +351,7 @@ async fn detect_cuts(
         if count < 6 {
             continue;
         }
-        let time = (count - 3) as f64 / SAMPLE_RATE as f64;
+        let time = (count - 3) as f64 / rate as f64;
         if time >= minimum
             && duration - time >= minimum
             && let Some(score) = transition_score(&window, threshold)
@@ -350,6 +413,22 @@ async fn write_report(output_dir: &Path, analysis: &VideoAnalysis) -> anyhow::Re
             shot.keyframe_file,
         ));
     }
+    let audio = match &analysis.audio {
+        Some(p) => format!(
+            "混合音轨前 {:.2} 秒，平均电平 {:.1} dBFS，峰值 {:.1} dBFS，低于 −50 dBFS 的时间占 {}%。{}",
+            p.seconds,
+            p.rms_dbfs,
+            p.peak_dbfs,
+            p.quiet_percent,
+            p.pulse_bpm.map_or_else(
+                || "未检出稳定脉冲。".into(),
+                |bpm| format!("估计脉冲约 {bpm} BPM，可能包含人声或音效。")
+            )
+        ),
+        None if analysis.has_audio => "音轨暂时无法测量。".to_owned(),
+        None => "无音轨。".to_owned(),
+    };
+    markdown.push_str(&format!("\n## 声音\n\n{audio}\n"));
     markdown
         .push_str("\n镜头边界来自本地画面变化检测，只用于辅助剪辑，不代表语义理解或版权判断。\n");
     tokio::fs::write(output_dir.join("ANALYSIS.md"), markdown).await?;
@@ -377,7 +456,11 @@ async fn write_report(output_dir: &Path, analysis: &VideoAnalysis) -> anyhow::Re
         analysis.min_shot_seconds,
         cards,
     );
-    tokio::fs::write(output_dir.join("report.html"), report).await?;
+    tokio::fs::write(
+        output_dir.join("report.html"),
+        format!("{report}<p>{audio}</p>"),
+    )
+    .await?;
     Ok(())
 }
 
@@ -408,6 +491,28 @@ fn round3(value: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn references_and_materials_share_display_dimensions() {
+        for (rotation, dimensions) in [
+            (90, (180, 320)),
+            (-90, (180, 320)),
+            (270, (180, 320)),
+            (180, (320, 180)),
+            (0, (320, 180)),
+        ] {
+            let probe = serde_json::json!({
+                "format": {"duration": "2.5"},
+                "streams": [{"codec_type":"video", "width":320, "height":180, "duration":"2",
+                    "side_data_list":[{}, {"rotation":rotation}]}]
+            });
+            for material in [false, true] {
+                let media = parse_probe(&probe, material).unwrap();
+                assert_eq!((media.width, media.height), dimensions);
+                assert_eq!(media.duration_seconds, if material { 2. } else { 2.5 });
+            }
+        }
+    }
 
     #[test]
     fn detects_dissolves_without_splitting_flashes_or_continuous_motion() {

@@ -90,3 +90,89 @@ summary { color:#49602d; cursor:pointer; font-weight:600 }
   .task-actions { gap:7px }
   .import-fields { grid-template-columns:1fr }
 }
+
+/* Shot planner */
+.material-entry, .flow-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px }
+.material-entry { margin-top:16px; padding:13px 16px; justify-content:space-between; border-radius:11px; background:#f0f4e8 }
+.material-entry strong { color:#35492c }
+.material-entry span { margin-left:12px; color:#616759; font-size:12px }
+.credit-line { display:block; font-size:12px; line-height:1.5; color:#696c61; overflow-wrap:anywhere }
+.shot-details li { overflow-wrap:anywhere; margin-bottom:6px }
+.credit-line a, #material-guide a { color:#48662b; white-space:nowrap }
+#material-editor {
+  width:min(1130px,96vw); max-width:none; height:min(890px,94dvh); max-height:none;
+  padding:0; border:0; border-radius:18px; box-shadow:0 24px 100px #0003;
+  color:var(--ink); background:var(--card); font-size:13px;
+}
+#material-editor[open] { display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) auto }
+#material-editor::backdrop { background:#141b21a8 }
+#material-editor [hidden] { display:none }
+#material-editor header, #material-editor footer { padding:16px 24px }
+#material-editor header { border-bottom:1px solid var(--line); flex-wrap:nowrap }
+#material-title { overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:1; -webkit-box-orient:vertical; overflow:hidden }
+#material-editor button { cursor:pointer }
+#material-editor button:disabled { cursor:not-allowed }
+.material-layout { display:grid; grid-template-columns:210px minmax(0,1fr); min-height:0 }
+.shot-rail { background:#f6f5ef; border-right:1px solid var(--line); display:flex; flex-direction:column; min-height:0; min-width:0; padding:14px 12px 0 }
+.shot-rail .flow-row, #material-editor footer .flow-row:first-child { justify-content:space-between }
+.shot-rail progress { width:100%; height:7px; margin:6px 0 12px; accent-color:#71984b }
+#rail-list { overflow:auto; scrollbar-width:thin; padding-bottom:10px }
+#rail-list button { width:100%; display:flex; align-items:center; text-align:left; gap:9px; min-height:58px; padding:7px; border:1px solid transparent; border-radius:9px; background:transparent; color:#373a30; font:13px var(--sans) }
+#rail-list button:hover { background:#ecebe4 }
+#rail-list button[aria-current=true] { background:#fff; border-color:#8ba86b }
+#rail-list img { width:60px; height:44px; object-fit:contain; background:#232623; border-radius:6px }
+#rail-list span, .material-card, .compare-shots figure { min-width:0 }
+#rail-list small,.material-card b,.compare-shots figcaption { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#rail-list small { font-size:11px; margin-top:4px; color:#926730 }
+#rail-list .has-item small { color:#4c752e }
+.material-main { min-width:0; min-height:0; display:flex; flex-direction:column; overflow:auto; padding:14px 22px 0 }
+.material-main > * { flex-shrink:0 }
+.compare-shots { display:grid; grid-template-columns:1fr 1fr; gap:12px }
+.compare-shots figure { margin:0 }
+.compare-shots figcaption { margin-bottom:6px; font-weight:600 }
+.compare-shots figure>div { background:#20241f; display:grid; place-items:center; height:clamp(96px,21vh,210px); overflow:hidden; border-radius:10px; color:#d4d7ce }
+.compare-shots figure+figure>div:has(span) { background:#f4f3ec; border:1px dashed #cecec2; color:#74776b }
+.compare-shots :is(img,video) { width:100%; height:clamp(96px,21vh,210px); object-fit:contain }
+#choice-tools { min-height:42px; color:#686c61; font-size:12px; padding:5px 0 }
+#choice-tools input { width:88px }
+#choice-tools [data-do=clear], [data-do=match] { margin-left:auto }
+.material-tabs { border-top:1px solid var(--line); padding:10px 0; gap:5px }
+.material-tabs [data-tab] { background:transparent; font:13px var(--sans); color:#5b5d55; border:0; padding:8px 11px; border-radius:8px }
+.material-tabs [aria-pressed=true] { color:#36522a; background:#eaf1dc; font-weight:600 }
+#material-editor input:not([type=checkbox],[type=file]), #material-editor select {
+  padding:8px 9px; font:13px var(--sans); color:var(--ink); background:#fcfbf8;
+  border:1px solid #dedcd4; border-radius:8px; min-width:0;
+}
+#shot-keyword { flex:1 1 180px }
+#material-guide { margin:6px 0 10px; font-size:12px }
+#material-results { display:grid; grid-template-columns:repeat(auto-fill,minmax(184px,1fr)); grid-auto-rows:max-content; align-content:start; gap:10px; min-height:124px; padding-bottom:12px }
+.material-empty { grid-column:1/-1; padding:20px; text-align:center; align-self:start; border:1px dashed #d1d4c8; border-radius:10px; color:#65685f; line-height:1.7 }
+.material-card { border:1px solid #e5e3db; border-radius:11px; overflow:hidden; display:flex; flex-direction:column; gap:5px; padding:8px }
+.material-card.picked { border-color:#81a458; background:#f4f9ec }
+.material-card img { width:100%; height:104px; background:#222520; border-radius:6px; object-fit:contain; color:white }
+.material-card small { color:var(--muted); font-size:11px }
+.material-card button { margin-top:auto; min-height:31px }
+#material-upload { padding:6px 0 }
+#material-credit { width:100%; display:block; margin:6px 0 12px }
+#material-editor footer { border-top:1px solid var(--line); padding-top:9px }
+#material-editor .check-row { margin:0; align-items:center }
+#material-editor footer .flow-row+ .flow-row { margin-top:9px }
+#material-status { flex:1 1 200px; font-size:12px; color:#546842; overflow-wrap:anywhere }
+#material-status.is-error { color:#a94029 }
+@media(max-width:800px) {
+  #material-editor { height:98dvh; width:98vw }
+  #material-editor header,#material-editor footer,.material-main { padding:10px 12px }
+  #material-editor h2 { font-size:17px }
+  .material-layout { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) }
+  .shot-rail { padding:6px 12px; border-right:none }
+  .shot-rail progress { display:none }
+  #rail-list { display:flex; padding:4px 0 0; gap:5px }
+  #rail-list button { flex:0 0 145px; min-height:42px; padding:3px; font-size:12px }
+  #rail-list img { width:42px; height:35px }
+  .material-main { display:block }
+  #material-results { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .compare-shots figure>div, .compare-shots :is(img,video) { height:132px; font-size:12px }
+  #material-status { flex-basis:100% }
+  .material-entry span { display:block; margin:5px 0 0 }
+  .material-tabs [data-tab] { padding:6px }
+}
