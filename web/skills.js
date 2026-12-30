@@ -23,6 +23,12 @@ function createSkillLibrary({studio, activate, changed, isBusy, hasPlan, trySkil
       `<dt>${label}</dt><dd>${esc(rules[key])}</dd>`).join("")}<dt>成片调色</dt><dd>${looks[rules.look]||"原色"}</dd></dl>`;
   }
 
+  function actions(key,scenes){
+    const skill=key&&byId(key.id);
+    if(!skill?.markers?.length||skill.revision!==key.revision||scenes.length!==skill.timing.length||
+       scenes.some((s,i)=>Math.abs(s.seconds-skill.timing[i])>.000001))return [];
+    return skill.markers;
+  }
   function cue(item) {
     const sum = item.timing.reduce((x,y)=>x+y,0);
     return `${rhythmBar(item.timing,item.rules.look)}
@@ -52,6 +58,7 @@ function createSkillLibrary({studio, activate, changed, isBusy, hasPlan, trySkil
           <p>${esc(item.rules.summary)}</p>
           <details><summary>查看创作规则</summary>${rulesView(item.rules)}
             ${item.timing.length?`<small>逐镜时长（秒）<br>${esc(item.timing.join(" / "))}</small>`:""}
+            ${item.markers?.length?`<small>${item.markers.length} 个动作标记</small><ol>${item.markers.map(m=>`<li>镜 ${m.shot} +${m.offset_frames} 帧　${esc(m.text)}</li>`).join("")}</ol>`:""}
             ${custom?`<small>v${item.revision} · ${item.source_count?`提炼自 ${item.source_count} 条参考片`:"自定义"}</small>`:""}
           </details>
           <footer>${hasPlan()?'<button class="mini-button publish" data-sk="try">试剪当前分镜</button>':""}
@@ -110,6 +117,9 @@ function createSkillLibrary({studio, activate, changed, isBusy, hasPlan, trySkil
         <input id="st-timing" maxlength="480" placeholder="例如 1 / 1 / 0.5 / 2，用空格、逗号或斜线分隔" value="${esc(timing.join(" / "))}">
         <div data-meter aria-live="polite"></div>
       </div>
+      <button data-add-markers type="button" class="text-button">＋ 添加动作标记</button>
+      <label data-marker-edit hidden>动作标记（镜号 / 镜内帧 / 标签，30 fps）<textarea rows="5" data-actions aria-label="动作标记" placeholder="1 / 0 / 开场提问&#10;1 / 15 / 按下按钮"></textarea>
+        <small>镜号从 1 起，镜内帧从 0 起。每行一个，按时间排列。逐镜时长一致时，进入时间线会带上这些标记。</small></label>
       <p>保存前请核对这些规则。参考片、复述、原声及本次主题都不会存入 Skill。</p>
       <div role="status" class="st-warning" hidden></div>
       <footer class="st-row"><button type="button" class="mini-button" data-dismiss>取消</button>
@@ -117,18 +127,34 @@ function createSkillLibrary({studio, activate, changed, isBusy, hasPlan, trySkil
     editor.querySelectorAll("[data-dismiss]").forEach(b=>b.onclick=()=>editor.close());
     const form=editor.querySelector("form"), timeInput=form.querySelector("#st-timing");
     const source=form.querySelector("[data-rhythm]");
-    const original=()=>source?choices[Number(source.value)].timing:timing;
+    const selected=()=>source?choices[Number(source.value)]:input;
+    const original=()=>selected().timing;
+    const actions=form.querySelector("[data-actions]");
+    const addMarkers=form.querySelector("[data-add-markers]");
+    function showMarkers(show){
+      addMarkers.hidden=show;
+      actions.closest("label").hidden=!show;
+    }
+    addMarkers.onclick=()=>{showMarkers(true);actions.focus();};
+    const drafts=new Map();
+    let previous;
+    actions.oninput=()=>drafts.set(selected(),actions.value);
     // Keep edits when the user changes rhythm. Only refresh untouched suggestions.
     let suggested=rules;
     function chooseTimes(values){
       timeInput.value=values.join(" / ");
       if(input.measured){
-        const next=input.suggest(values);
+        const next=selected().rules;
+        if(!previous||form.elements.aspect.value===previous.aspect)form.elements.aspect.value=selected().aspect;
         for(const k of ["name",...Object.keys(fields)]){
           if(form.elements[k].value===suggested[k])form.elements[k].value=next[k];
         }
         suggested=next;
       }
+      previous=selected();
+      const rows=previous.markers||[];
+      showMarkers(rows.length>0||drafts.has(previous));
+      actions.value=drafts.get(previous)??rows.map(m=>`${m.shot} / ${m.offset_frames} / ${m.text}`).join("\n");
       if(source)form.querySelector("[data-detail]").textContent=choices[Number(source.value)].detail;
       preview();
     }
@@ -155,6 +181,8 @@ function createSkillLibrary({studio, activate, changed, isBusy, hasPlan, trySkil
       const {aspect,level,...rules}=Object.fromEntries(new FormData(e.target));
       Object.keys(rules).forEach(k=>rules[k]=rules[k].trim());
       const values={aspect,level,rules,timing:readTiming(timeInput.value,level==="timing")};
+      try{if(actions.value.trim()||replace&&input.markers?.length)values.markers=readActions(actions.value);}
+      catch(error){message(editor,error.message);return;}
       editor.inert=true;
       editor.oncancel=event=>event.preventDefault();
       try{
@@ -220,12 +248,21 @@ function createSkillLibrary({studio, activate, changed, isBusy, hasPlan, trySkil
       }
     }catch(error){message(modal,error.message);}
   };
-  return {load,open,picks,use,edit,rulesView,selection,download,lookName:k=>looks[k]||"原色"};
+  return {load,open,picks,use,edit,actions,rulesView,selection,download,lookName:k=>looks[k]||"原色"};
 }
 
 function rhythmBar(times,look) {
   const parts=times.map((t,i)=>`<i style="flex-grow:${Number(t)}" title="第 ${i+1} 镜 · ${Number(t)} 秒"></i>`).join("");
   return `<div class="sk-cue" data-look="${escapeHtml(look)}" aria-hidden="true">${parts||"<i></i>"}</div>`;
+}
+
+function readActions(text){
+  if(!text.trim())return [];
+  return text.trim().split("\n").filter(line=>line.trim()).map((line,i)=>{
+    const m=line.match(/^\s*(\d+)\s*\/\s*(\d+)\s*\/\s*(.+)$/);
+    if(!m||!m[3].trim())throw Error(`请核对第 ${i+1} 个动作，格式为“镜号 / 镜内帧 / 标签”。`);
+    return {shot:Number(m[1]),offset_frames:Number(m[2]),text:m[3].trim()};
+  });
 }
 
 function readTiming(text,required) {
@@ -333,6 +370,14 @@ function parseFrameflowSkill(text){
   const last=next();
   if(last&&last!=="## 逐镜模式时长（秒）")invalid();
   const timing=readTiming(last?next():"",!!last||level==="timing");
-  if(next())invalid();
-  return {rules,level,aspect,timing};
+  const section=next(),actions=[];
+  if(section){
+    if(!last||section!=="## 动作标记（镜号 / 镜内帧 / 标签，30 fps）")invalid();
+    for(let row=next();row;row=next()){
+      if(!row.startsWith("> "))invalid();
+      actions.push(row.slice(2));
+    }
+    if(!actions.length)invalid();
+  }
+  return {rules,level,aspect,timing,...(actions.length?{markers:readActions(actions.join("\n"))}:{})};
 }

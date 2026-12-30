@@ -443,7 +443,7 @@ fn dialogue_budget_accepts_an_exact_decimal_frame_boundary() {
     t.clips[0].frames = 123;
     t.clips[0].caption = "灯塔".into();
     t.clips.push(Clip::new(Media::Task(Uuid::new_v4()), 30));
-    let command = |s| dialogue::instruction(&t, s, false);
+    let command = |s| dialogue::instruction(&t, s, false, &Default::default());
     let (cut, _) = command("压缩到4.1秒，必留「灯塔」").unwrap().unwrap();
     assert_eq!(t.apply(&[cut]).unwrap().total(), 123);
     assert!(command("压缩到4.099秒，必留「灯塔」").is_err());
@@ -458,7 +458,12 @@ fn dialogue_moves_preserve_gaps_and_cross_camera_dialogue() {
     });
     t=t.apply(&[op(json!({"op":"layer","item":{"start":46,"frames":12,"content":{"kind":"text","text":"题","size":55,"x":50,"y":50}}})),
         op(json!({"op":"layer","item":{"locked":true,"start":46,"frames":12,"content":{"kind":"text","text":"角标","size":55,"x":50,"y":50}}}))]).unwrap();
-    let read = |phrase| dialogue::instruction(&t, phrase, true).unwrap().unwrap().0;
+    let read = |phrase| {
+        dialogue::instruction(&t, phrase, true, &Default::default())
+            .unwrap()
+            .unwrap()
+            .0
+    };
     let moved = t.apply(&[read("把提到「跨镜头」的那句放到开头")]).unwrap();
     assert_eq!(moved.total(), 120);
     assert_eq!(moved.clips[0].markers[0].at, 7);
@@ -491,19 +496,34 @@ fn dialogue_moves_preserve_gaps_and_cross_camera_dialogue() {
         "压缩到4秒",
         "压缩到2秒，必留「无」",
     ] {
-        assert!(dialogue::instruction(&t, phrase, true).is_err(), "{phrase}");
+        assert!(
+            dialogue::instruction(&t, phrase, true, &Default::default()).is_err(),
+            "{phrase}"
+        );
     }
     let short = t.apply(&[read("压缩到2秒，必留「暮色」")]).unwrap();
     assert_eq!(short.total(), 60);
     assert_eq!(short.transcript()[1].text, "暮色");
+    let supplied = grouping::Options {
+        groups: Some(grouping::suggested(&t.transcript())),
+        ..Default::default()
+    };
+    let (same, _) = dialogue::instruction(&t, "压缩到2秒，必留「暮色」", true, &supplied)
+        .unwrap()
+        .unwrap();
+    assert_eq!(t.apply(&[same]).unwrap(), short);
     let duplicates = t
         .apply(&[Op::Assemble {
+            speech: None,
             lines: vec![1, 2, 1],
             padding: 0,
             ripple: false,
         }])
         .unwrap();
-    assert!(dialogue::instruction(&duplicates, "把「晨风」放到片头", true).is_err());
+    assert!(
+        dialogue::instruction(&duplicates, "把「晨风」放到片头", true, &Default::default())
+            .is_err()
+    );
 }
 
 #[test]
@@ -981,6 +1001,7 @@ fn assemble_handles_never_double_short_gaps_or_leak_unselected_dialogue() {
     ] {
         assert!(
             t.apply(&[Op::Assemble {
+                speech: None,
                 lines,
                 padding,
                 ripple: false
@@ -990,6 +1011,7 @@ fn assemble_handles_never_double_short_gaps_or_leak_unselected_dialogue() {
     }
     let q = t
         .apply(&[Op::Assemble {
+            speech: None,
             lines: vec![2, 3],
             padding: 12,
             ripple: false,
@@ -1000,6 +1022,7 @@ fn assemble_handles_never_double_short_gaps_or_leak_unselected_dialogue() {
     assert_eq!(q.clips[0].in_frame, 33);
     let q = t
         .apply(&[Op::Assemble {
+            speech: None,
             lines: vec![2],
             padding: 60,
             ripple: false,

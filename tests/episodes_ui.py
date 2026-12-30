@@ -186,7 +186,7 @@ def run(root,c,base):
                 el(".ed-all-exports [data-handoff=zip]").click()
             assert "方形、竖屏.zip" in all_files.value.suggested_filename
             with zipfile.ZipFile(all_files.value.path()) as z:
-                assert z.testzip() is None and len(z.namelist())==10
+                assert z.testzip() is None and len(z.namelist())==14
                 assert z.read("square/subtitles.srt")==z.read("vertical/subtitles.srt")
             el(".ed-export-row summary").nth(1).click()
             with page.expect_download() as event:
@@ -201,7 +201,7 @@ def run(root,c,base):
             with page.expect_download() as one:
                 el(f'[data-task="{task}"] [data-handoff=zip]').click()
             with zipfile.ZipFile(one.value.path()) as z:
-                assert z.testzip() is None and len(z.namelist())==5
+                assert z.testzip() is None and len(z.namelist())==7
                 assert z.read("vertical/subtitles.srt")==event.value.path().read_bytes()
             el(f'[data-task="{task}"] [data-action=next-episode]').click()
             el("#ep-intro").wait_for()
@@ -322,7 +322,29 @@ def run(root,c,base):
             el(".draft-list article").filter(has_text="七镜定稿").locator("[data-do=restore]").click()
             el("[data-scene=line]").first.wait_for()
             assert draft()["plan"]==initial["plan"]
+            # Relinking from the library creates one persistent project. A
+            # refresh must reopen that project, never re-import its sources.
+            archive=c.post(base+"/api/studio/edits/handoff.zip",json=dict(tasks=[task],include_sources=True))
+            assert archive.ok,archive.text[:200]
+            package=root/"交接测试.zip"
+            package.write_bytes(archive.content)
+            page.goto(base+"/#timeline")
+            el('[data-file="relink"]').set_input_files(package)
+            version(1)
+            linked=active()
+            assert page.url==base+"/#timeline/"+linked["id"]
+            library=base+"/api/studio/timelines"
+            count=len(c.get(library).json())
+            page.reload()
+            version(1)
+            assert active()==linked and len(c.get(library).json())==count
+            button("home")
+            page.wait_for_url("**/#timeline")
+            el('[data-ed="open"][data-id="'+linked["id"]+'"]').click()
+            version(1)
+            assert active()==linked
             assert not errors,errors
+            print("PASS: reconnected ZIP survives reload, project list and reopen")
             print("PASS: 390/1440, versions, proofread, guides, overlay conflicts, two canvases, frozen SRT, late save, recovery")
         except Exception:
             snap("error")

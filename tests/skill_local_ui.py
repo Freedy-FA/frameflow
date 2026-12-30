@@ -65,6 +65,12 @@ def exercise(browser, client, root, url, output):
         dialog.locator("[data-reset]").click()
         at("#st-timing").fill("0.5，1 / 1.5")
         assert "3 镜" in at("[data-meter]").inner_text()
+        dialog.locator("[data-add-markers]").click()
+        dialog.locator("[data-actions]").fill("1 / 15 / 超出首镜")
+        dialog.locator("[type=submit]").click()
+        dialog.locator("[role=status]:visible").wait_for()
+        assert "第 1 镜" in dialog.locator("[role=status]").inner_text()
+        dialog.locator("[data-actions]").fill("1 / 14 / 开场\n\n3 / 0 / 复验")
         dialog.locator("[type=submit]").click()
         at(".sk-sheet").wait_for()
         assert "光影对照" in at(".sk-sheet").inner_text()
@@ -80,6 +86,13 @@ def exercise(browser, client, root, url, output):
         assert at("[data-scene=start]").evaluate_all("els=>els.map(el=>el.valueAsNumber)") == [0, .5, 1.5]
         assert at("[data-scene=seconds]").evaluate_all("els=>els.map(el=>el.valueAsNumber)") == [.5, 1, 1.5]
         capture("arrange")
+        click("timeline")
+        at("#ed-version").wait_for()
+        pid = client.get(url + "/api/studio/timelines").json()[0]["id"]
+        cut = client.get(url + "/api/studio/timelines/" + pid).json()
+        assert [c.get("markers", []) for c in cut["timeline"]["clips"]] == [
+            [dict(at=14, text="开场")], [], [dict(at=0, text="复验")]]
+        at('[data-ed="close"]:visible').first.click()
         at("#st-final-rights").check()
         click("produce")
         ready()

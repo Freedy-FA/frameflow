@@ -157,6 +157,7 @@ async fn call_tool(client: &FrameflowClient, name: &str, args: Value) -> Result<
                     "ripple":args["ripple"]==true,"prior":args.get("prior").cloned().unwrap_or_else(||json!([])),
                     "silence":args.get("silence").cloned().unwrap_or_else(||json!({})),
                     "broll":args.get("broll"),
+                    "compact":args.get("compact").cloned().unwrap_or_else(||json!({})),
                     "accents":args.get("accents").cloned().unwrap_or_else(||json!({})),
                     "prompt":required_string(&args,"prompt")?})).await,
                 _=>client.edit_timeline(id,json!({"revision":revision,
@@ -195,6 +196,15 @@ async fn call_tool(client: &FrameflowClient, name: &str, args: Value) -> Result<
                 .receipts(required_string(&args, "id")?.parse()?)
                 .await
         }
+        "measure_videos" => {
+            let references = string_array(&args, "references")?;
+            client
+                .measure_videos(
+                    &references,
+                    optional_string(&args, "source").unwrap_or("auto"),
+                )
+                .await
+        }
         "study_videos" => {
             let references = string_array(&args, "references")?;
             client
@@ -211,7 +221,7 @@ async fn call_tool(client: &FrameflowClient, name: &str, args: Value) -> Result<
             client
                 .save_video_skill(
                     &references,
-                    &args["rules"],
+                    &args,
                     optional_string(&args, "level").unwrap_or("story"),
                     optional_string(&args, "aspect").unwrap_or("vertical"),
                 )
@@ -302,6 +312,16 @@ async fn call_tool(client: &FrameflowClient, name: &str, args: Value) -> Result<
 }
 
 fn tool_definitions() -> Value {
+    let broll = json!({"type":"object","required":["sources"],"additionalProperties":false,"properties":{
+                    "sources":{"type":"array","minItems":1,"maxItems":32,"items":{"type":"object","minProperties":1,"maxProperties":1,"additionalProperties":false,"properties":{
+                        "material":{"type":"string","format":"uuid"},"task":{"type":"string","format":"uuid"}}}},
+                    "lines":{"type":"array","maxItems":32,"items":{"type":"integer","minimum":1}},
+                    "inset":{"type":"boolean"},"fade":{"type":"boolean"}}});
+    let compact = json!({"type":"object","additionalProperties":false,"description":"For 压缩到, bind adjacent display lines as speech groups. Numbers start at 1.","properties":{
+                    "unit":{"enum":["speech","lines"]},"script_srt":{"type":"string","maxLength":512000},
+                    "groups":{"type":"array","description":"Complete ordered partition of all display lines. Omit when using script_srt.","items":{"type":"array","minItems":1,"items":{"type":"integer","minimum":1}}},
+                    "atomic_groups":{"type":"array","items":{"type":"array","minItems":2,"items":{"type":"integer","minimum":1}}},
+                    "must_keep":{"type":"array","items":{"type":"integer","minimum":1}}}});
     let project =
         json!({"type":"string","format":"uuid","description":"Local timeline project UUID"});
     let rev =
@@ -374,12 +394,9 @@ fn tool_definitions() -> Value {
                 json!({"id":project,"revision":rev,"clip":{"type":"integer","minimum":1},
                 "playhead":{"type":"integer","minimum":0},"prompt":{"type":"string"},
                 "prior":{"type":"array","maxItems":120,"items":{"type":"object"}},"ripple":{"type":"boolean"},
+                "compact":compact,
                 "accents":{"type":"object","additionalProperties":false,"description":"For 标记重音, choose a 1-based enabled backing layer, gap in frames. Use 按标记配画面 with broll to cover marked intervals.","properties":{"index":{"type":"integer","minimum":1},"gap":{"type":"integer","minimum":8,"maximum":150}}},
-                "broll":{"type":"object","required":["sources"],"additionalProperties":false,"properties":{
-                    "sources":{"type":"array","minItems":1,"maxItems":32,"items":{"type":"object","minProperties":1,"maxProperties":1,"additionalProperties":false,"properties":{
-                        "material":{"type":"string","format":"uuid"},"task":{"type":"string","format":"uuid"}}}},
-                    "lines":{"type":"array","maxItems":32,"items":{"type":"integer","minimum":1}},
-                    "inset":{"type":"boolean"},"fade":{"type":"boolean"}}},
+                "broll":broll,
                 "silence":{"type":"object","properties":{"min_ms":{"type":"integer"},"edge_ms":{"type":"integer"},"threshold_db":{"type":"integer"}}}}),
                 &["id", "revision", "prompt"]
             )
@@ -505,6 +522,14 @@ fn tool_definitions() -> Value {
             object_schema(json!({}))
         ),
         tool(
+            "measure_videos",
+            "Draft a local timing Skill. No model or network. Use markers for one exported timeline with action labels.",
+            object_schema_with_required(
+                json!({"references":references,"source":{"enum":["auto","timeline","visual","markers"]}}),
+                &["references"]
+            )
+        ),
+        tool(
             "study_videos",
             "Describe reference videos from sampled frames, cut lengths and mixed audio statistics. Optional audio sends require authorization.",
             object_schema_with_required(
@@ -516,9 +541,13 @@ fn tool_definitions() -> Value {
         ),
         tool(
             "save_video_skill",
-            "Save reviewed, reusable style rules locally. Use the rules object from study_videos, omitting recaps and private details.",
+            "Save reusable rules from measure_videos or study_videos. Review timing and marker text before saving. Omit recaps and private details.",
             object_schema_with_required(
                 json!({"references":references,
+                "timing":{"type":"array","items":{"type":"number","minimum":0.25,"maximum":30},"maxItems":30},
+                "markers":{"type":"array","maxItems":500,"items":{"type":"object","additionalProperties":false,
+                    "required":["shot","offset_frames","text"],"properties":{"shot":{"type":"integer","minimum":1,"maximum":30},
+                    "offset_frames":{"type":"integer","minimum":0},"text":{"type":"string","minLength":1,"maxLength":60}}}},
                 "level":{"type":"string","enum":["mood","story","timing"]},
                 "aspect":{"type":"string","enum":["vertical","square","landscape"]},
                 "rules":object_schema_with_required(json!({"name":{"type":"string"},"summary":{"type":"string"},

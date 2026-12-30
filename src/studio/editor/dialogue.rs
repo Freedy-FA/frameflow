@@ -1,6 +1,10 @@
 //! Deterministic transcript requests. Resolve against the current draft and
 //! return ordinary operations. No model, inference of speech or media writes.
-use super::{captions::Line, timeline::*};
+use super::{
+    captions::Line,
+    grouping::{self, Options, SpeechCut, Unit},
+    timeline::*,
+};
 use anyhow::{Context, Result, bail, ensure};
 use std::collections::HashSet;
 
@@ -94,7 +98,49 @@ fn fill(lengths: &[(usize, usize)], budget: usize) -> Vec<usize> {
     selected
 }
 
-fn compact(t: &Timeline, request: &str, ripple: bool) -> Result<(Op, String)> {
+// A continuous opening and ending need just one jump in the transcript.
+// Accept at most one second (or 5% on shorter pieces) of unused time versus
+// the best fit. Do not reintroduce fillers or drop required speech.
+fn bookends(lengths: &[usize], required: &[bool], chosen: &mut [bool], budget: usize) -> bool {
+    let total: usize = lengths.iter().sum();
+    if total <= budget || lengths.len() < 3 {
+        return false;
+    }
+    let best: usize = lengths
+        .iter()
+        .zip(chosen.iter())
+        .filter_map(|(len, take)| take.then_some(*len))
+        .sum();
+    let slack = (budget / 20).min(FPS as usize);
+    let (mut left, mut removed) = (1, 0);
+    let mut gap = None;
+    let mut most = 0;
+    for right in 1..lengths.len() - 1 {
+        if required[right] {
+            left = right + 1;
+            removed = 0;
+            continue;
+        }
+        removed += lengths[right];
+        while left <= right && total - removed + lengths[left] <= budget {
+            removed -= lengths[left];
+            left += 1;
+        }
+        let kept = total - removed;
+        if kept <= budget && kept + slack >= best && kept > most {
+            most = kept;
+            gap = Some(left..=right);
+        }
+    }
+    if let Some(gap) = gap {
+        chosen.fill(true);
+        chosen[gap].fill(false);
+        return true;
+    }
+    false
+}
+
+fn compact(t: &Timeline, request: &str, ripple: bool, options: &Options) -> Result<(Op, String)> {
     let rows = t.transcript();
     ensure!(!rows.is_empty(), "请先识别主轨语音或导入 SRT");
     let (duration, rest) = request
@@ -110,64 +156,146 @@ fn compact(t: &Timeline, request: &str, ripple: bool) -> Result<(Op, String)> {
         .trim()
         .trim_start_matches("以内")
         .trim_start_matches(['，', ',', ' ']);
-    let mut selected = Vec::new();
+    let groups = options.resolve(t, &rows)?;
+    let mut must_keep = options.must_keep.clone();
+    for &n in &must_keep {
+        idx(n, rows.len()).with_context(|| format!("必留第 {n} 行不存在"))?;
+    }
     if !rest.is_empty() {
         let raw = rest
             .strip_prefix("必留")
             .or_else(|| rest.strip_prefix("保留"))
             .context("如需指定必留台词，请用「压缩到30秒，必留『灯塔』」")?;
         for part in raw.split('、') {
-            selected.extend(matching(&rows, part)?);
+            let part = part.trim();
+            if let Some(raw_number) = part
+                .strip_prefix('第')
+                .and_then(|s| s.strip_suffix(['行', '条', '句']))
+            {
+                let n = raw_number
+                    .parse::<usize>()
+                    .context("请用数字指定必留字幕行")?;
+                idx(n, rows.len()).with_context(|| format!("必留第 {n} 行不存在"))?;
+                must_keep.push(n);
+                continue;
+            }
+            let key = term(part)?;
+            let mut matched = false;
+            for g in &groups {
+                let text = g.iter().map(|n| rows[n - 1].text).collect::<String>();
+                if text.to_lowercase().contains(&key) {
+                    must_keep.push(
+                        g.iter()
+                            .copied()
+                            .find(|n| rows[n - 1].text.to_lowercase().contains(&key))
+                            .unwrap_or(g[0]),
+                    );
+                    matched = true;
+                }
+            }
+            ensure!(matched, "文字稿中找不到「{key}」，请核对原文");
         }
-        selected.sort_unstable();
-        selected.dedup();
     }
-    let length = |n: usize| (rows[n - 1].end - rows[n - 1].start) as usize;
-    let required: usize = selected.iter().copied().map(length).sum();
-    ensure!(
-        required <= budget,
-        "必留的 {} 句共 {} 帧，超过目标 {budget} 帧，请放宽时长或缩小范围",
-        selected.len(),
-        required
-    );
-    let mandatory = selected.len();
+    must_keep.sort_unstable();
+    must_keep.dedup();
+    let length = |g: &[usize]| (rows[g[g.len() - 1] - 1].end - rows[g[0] - 1].start) as usize;
+    let mut selected = vec![false; groups.len()];
+    let mut required = 0;
+    let mut mandatory = Vec::new();
     let mut seen = HashSet::new();
     let mut candidates = Vec::new();
-    for (i, row) in rows.iter().enumerate() {
-        let n = i + 1;
-        let words = row
-            .text
-            .to_lowercase()
-            .chars()
+    for (i, g) in groups.iter().enumerate() {
+        let words = g
+            .iter()
+            .flat_map(|n| rows[n - 1].text.chars())
             .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
             .collect::<String>();
         let duplicate = !seen.insert(words.clone());
-        if selected.binary_search(&n).is_ok()
-            || duplicate
-            || matches!(
+        if g.iter().any(|n| must_keep.binary_search(n).is_ok()) {
+            mandatory.push(g.as_slice());
+            selected[i] = true;
+            required += length(g);
+        } else if !duplicate
+            && !matches!(
                 words.as_str(),
                 "" | "呃" | "嗯" | "啊" | "额" | "嗯嗯" | "uh" | "um"
             )
         {
-            continue;
+            candidates.push((i, length(g)));
         }
-        candidates.push((n, length(n)));
     }
-    selected.extend(fill(&candidates, budget - required));
-    ensure!(
-        !selected.is_empty(),
-        "目标内放不下完整台词，请加长目标时间或先分句"
-    );
-    selected.sort_unstable();
-    let frames: usize = selected.iter().copied().map(length).sum();
+    grouping::check_budget(required as u32, budget as u32, &mandatory)?;
+    let mandatory_count = mandatory.len();
+    // With no sentence cues or joins, preserve the legacy best fit. The UI
+    // posts its partition explicitly while the CLI can infer the same one.
+    let grouped = options.unit == Unit::Speech
+        && (groups.len() != rows.len() || grouping::terminal(rows[0].text));
+    let all_usable = candidates.len() + mandatory_count == groups.len();
+    let pinned = selected.clone();
+    let mut remaining = budget - required;
+    // Give the opening a chance before optimizing the remaining duration.
+    // Explicit requirements always win, and the opening stays editable.
+    if grouped
+        && let Some(&(0, frames)) = candidates.first()
+        && frames <= remaining
+    {
+        selected[0] = true;
+        remaining -= frames;
+        candidates.remove(0);
+    }
+    for i in fill(&candidates, remaining) {
+        selected[i] = true;
+    }
+    let joined = grouped
+        && all_usable
+        && bookends(
+            &groups.iter().map(|g| length(g)).collect::<Vec<_>>(),
+            &pinned,
+            &mut selected,
+            budget,
+        );
+    let decision = if joined {
+        "保留首尾，集中删去中间一段。"
+    } else {
+        ""
+    };
+    let kept = groups
+        .iter()
+        .zip(selected)
+        .filter_map(|(g, keep)| keep.then_some(g))
+        .collect::<Vec<_>>();
+    if kept.is_empty() {
+        if let Some(&(i, len)) = candidates.iter().min_by_key(|c| c.1) {
+            grouping::check_budget(len as u32, budget as u32, &[&groups[i]])?;
+        }
+        bail!("目标内没有可用台词，请检查字幕或指定必留");
+    }
+    let frames: usize = kept.iter().map(|g| length(g)).sum();
+    let lines: Vec<usize> = kept.iter().flat_map(|g| g.iter().copied()).collect();
+    let unit = if options.unit == Unit::Lines {
+        "字幕行"
+    } else {
+        "口播组"
+    };
     let summary = format!(
-        "按原序保留 {} / {} 句，其中必留 {mandatory} 句。整句共 {frames} 帧，目标上限 {budget} 帧。按时长选句，请核对语意和衔接",
-        selected.len(),
-        rows.len()
+        "{decision}按原序保留 {} / {} 个{unit}（{} 行字幕），其中必留 {mandatory_count} 个。共 {frames} 帧，上限 {budget} 帧。请试听剪口并核对上下文",
+        kept.len(),
+        groups.len(),
+        lines.len()
     );
+    // Even a track of singletons must retain its budget and any prompt pins
+    // when the user edits or reopens the proposal.
+    let speech = Some(SpeechCut {
+        unit: options.unit,
+        groups,
+        must_keep,
+        max_frames: budget as u32,
+    });
     Ok((
         Op::Assemble {
-            lines: selected,
+            lines,
+            speech,
             padding: 0,
             ripple,
         },
@@ -179,13 +307,14 @@ pub(super) fn instruction(
     t: &Timeline,
     phrase: &str,
     ripple: bool,
+    options: &Options,
 ) -> Result<Option<(Op, String)>> {
     if let Some(s) = phrase
         .strip_prefix("压缩到")
         .or_else(|| phrase.strip_prefix("精简到"))
         .or_else(|| phrase.strip_prefix("剪到"))
     {
-        return compact(t, s, ripple).map(Some);
+        return compact(t, s, ripple, options).map(Some);
     }
     if let Some(rest) = phrase.strip_prefix('把') {
         let Some((subject, to_end)) = [
@@ -247,6 +376,7 @@ pub(super) fn instruction(
         if phrase.starts_with("只保留") {
             return Ok(Some((
                 Op::Assemble {
+                    speech: None,
                     lines,
                     padding: 0,
                     ripple,
@@ -275,6 +405,30 @@ pub(super) fn instruction(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prefer_a_single_join_only_when_it_fits_and_respects_pins() {
+        let mut keep = [true, true, true, false];
+        assert!(bookends(
+            &[30, 31, 30, 30],
+            &[true, false, true, false],
+            &mut keep,
+            91
+        ));
+        assert_eq!(keep, [true, false, true, true]);
+        assert!(!bookends(
+            &[30, 31, 30, 30],
+            &[false, true, true, false],
+            &mut keep,
+            91
+        ));
+        assert!(!bookends(
+            &[30, 60, 30, 30],
+            &[false, false, true, false],
+            &mut [true, true, true, false],
+            120
+        ));
+    }
 
     #[test]
     fn whole_sentence_budget_matches_exhaustive_search_including_word_boundaries() {

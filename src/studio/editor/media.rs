@@ -143,19 +143,54 @@ struct Cached {
 }
 
 impl Cache {
-    async fn probe(&self, s: &AppState, path: &PathBuf) -> Result<Cached> {
-        let meta = fs::metadata(path).await.context("视频已丢失，请重新导入")?;
+    async fn probe(&self, s: &AppState, path: &PathBuf, audio_only: bool) -> Result<Cached> {
+        let meta = fs::metadata(path).await.context("素材已丢失，请重新导入")?;
         let stamp = (meta.modified()?, meta.len());
         if let Some(old) = self.0.lock().await.get(path).filter(|e| e.stamp == stamp) {
             return Ok(old.clone());
         }
-        let v = analysis::probe_media(&s.config.ffprobe_command, path, true).await?;
-        let info = Cached {
-            stamp,
-            frames: frame(v.duration_seconds).max(1),
-            width: v.width,
-            height: v.height,
-            audio: v.has_audio,
+        let info = if audio_only {
+            let out = Command::new(&s.config.ffprobe_command)
+                .kill_on_drop(true)
+                .args(VIDEO_OPTIONS)
+                .args([
+                    "-v",
+                    "error",
+                    "-select_streams",
+                    "a:0",
+                    "-show_entries",
+                    "stream=duration",
+                    "-of",
+                    "csv=p=0",
+                ])
+                .arg(path)
+                .output()
+                .await?;
+            let duration = String::from_utf8_lossy(&out.stdout)
+                .trim()
+                .parse::<f64>()
+                .context("无法读取音频时长")?;
+            ensure!(
+                out.status.success() && duration.is_finite() && duration > 0.,
+                "无法解码音频"
+            );
+
+            Cached {
+                stamp,
+                frames: frame(duration).max(1),
+                width: 0,
+                height: 0,
+                audio: true,
+            }
+        } else {
+            let v = analysis::probe_media(&s.config.ffprobe_command, path, true).await?;
+            Cached {
+                stamp,
+                frames: frame(v.duration_seconds).max(1),
+                width: v.width,
+                height: v.height,
+                audio: v.has_audio,
+            }
         };
         let mut cache = self.0.lock().await;
         if cache.len() >= 512 {
@@ -221,33 +256,10 @@ impl Cache {
             Media::Music(id) => {
                 let path = root.join("music").join(format!("{id}.m4a"));
                 ensure!(path.is_file(), "找不到导入的音频");
-                let out = Command::new(&s.config.ffprobe_command)
-                    .kill_on_drop(true)
-                    .args(VIDEO_OPTIONS)
-                    .args([
-                        "-v",
-                        "error",
-                        "-select_streams",
-                        "a:0",
-                        "-show_entries",
-                        "stream=duration",
-                        "-of",
-                        "csv=p=0",
-                    ])
-                    .arg(&path)
-                    .output()
-                    .await?;
-                let duration = String::from_utf8_lossy(&out.stdout)
-                    .trim()
-                    .parse::<f64>()
-                    .context("无法读取音频时长")?;
-                ensure!(
-                    out.status.success() && duration.is_finite() && duration > 0.,
-                    "无法解码音频"
-                );
+                let info = self.probe(s, &path, true).await?;
                 asset.has_audio = true;
                 asset.name = "本机音频".to_owned();
-                asset.frames = Some(frame(duration).max(1));
+                asset.frames = Some(info.frames);
                 return Ok(Source {
                     asset,
                     path,
@@ -255,7 +267,7 @@ impl Cache {
                 });
             }
         };
-        let info = self.probe(s, &path).await?;
+        let info = self.probe(s, &path, false).await?;
         asset.has_audio = info.audio;
         asset.frames = Some(info.frames);
         asset.width = info.width;
@@ -330,6 +342,6 @@ fn check_span(asset: &Asset, start: u32, len: u32) -> Result<()> {
 
 pub fn assets(c: &Catalog) -> Vec<Asset> {
     let mut v: Vec<_> = c.values().map(|m| m.asset.clone()).collect();
-    v.sort_by(|a, b| a.name.cmp(&b.name));
+    v.sort_by(|a, b| a.name.cmp(&b.name).then(a.media.cmp(&b.media)));
     v
 }

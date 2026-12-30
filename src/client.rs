@@ -233,6 +233,14 @@ impl FrameflowClient {
         .await
     }
 
+    pub async fn measure_videos(&self, references: &[String], source: &str) -> Result<Value> {
+        self.studio_post(
+            "/api/studio/skills/measure",
+            json!({"references":references,"source":source}),
+        )
+        .await
+    }
+
     pub async fn study_videos(
         &self,
         references: &[String],
@@ -254,14 +262,15 @@ impl FrameflowClient {
     pub async fn save_video_skill(
         &self,
         references: &[String],
-        rules: &Value,
+        draft: &Value,
         level: &str,
         aspect: &str,
     ) -> Result<Value> {
         self.studio_post(
             "/api/studio/skills",
             json!({ "references": references,
-            "rules": rules, "level": level, "aspect": aspect }),
+            "rules": draft["rules"], "timing":draft.get("timing"), "markers":draft.get("markers"),
+            "level": level, "aspect": aspect }),
         )
         .await
     }

@@ -38,7 +38,7 @@ fn center() -> u32 {
 }
 
 // Paths, filters and command lines never cross the API boundary.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Media {
     Task(Uuid),
@@ -105,6 +105,8 @@ pub struct Clip {
     pub speed: u32,
     #[serde(default = "hundred")]
     pub volume: u32,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub audio_role: String,
     #[serde(default)]
     pub look: Look,
     #[serde(default)]
@@ -191,6 +193,7 @@ impl Clip {
             in_frame: 0,
             speed: 100,
             volume: 100,
+            audio_role: String::new(),
             look: Look::Natural,
             fit: Fit::Cover,
             mirror: false,
@@ -328,6 +331,8 @@ pub enum Content {
         #[serde(default)]
         in_frame: u32,
         volume: u32,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        audio_role: String,
         #[serde(default)]
         fade: u32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -414,6 +419,8 @@ pub enum Op {
     },
     Assemble {
         lines: Vec<usize>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        speech: Option<super::grouping::SpeechCut>,
         #[serde(default)]
         padding: u32,
         #[serde(default)]
@@ -509,6 +516,8 @@ pub enum Op {
         frames: Option<u32>,
         speed: Option<u32>,
         volume: Option<u32>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        audio_role: Option<String>,
         look: Option<Look>,
         fit: Option<Fit>,
         mirror: Option<bool>,
@@ -537,6 +546,16 @@ pub enum Op {
 pub(super) fn idx(n: usize, len: usize) -> Result<usize> {
     ensure!(n >= 1 && n <= len, "第 {n} 项不存在，请检查时间线");
     Ok(n - 1)
+}
+
+fn validate_audio_role(role: &str) -> Result<()> {
+    ensure!(
+        role.chars().count() <= 32
+            && !role.chars().any(char::is_control)
+            && !role.contains(['/', '\\']),
+        "声音角色最多 32 字，不能含路径或换行"
+    );
+    Ok(())
 }
 
 impl Timeline {
@@ -574,6 +593,7 @@ impl Timeline {
                 "第 {} 段参数无效，请检查时长、变速、音量、起止取景、淡入淡出和字幕",
                 i + 1
             );
+            validate_audio_role(&c.audio_role)?;
             c.validate_points()
                 .with_context(|| format!("第 {} 段", i + 1))?;
         }
@@ -629,6 +649,7 @@ impl Timeline {
                         && !matches!(media, Media::Music(_))
                 }
                 Content::Sound {
+                    audio_role,
                     volume,
                     fade,
                     fade_out,
@@ -639,6 +660,7 @@ impl Timeline {
                     ..
                 } => {
                     inputs += 1;
+                    validate_audio_role(audio_role)?;
                     *volume <= 200
                         && !(*voice && *duck)
                         && *fade <= (layer.frames / 2).min(300)
@@ -711,7 +733,8 @@ impl Timeline {
                 lines,
                 padding,
                 ripple,
-            } => self.assemble(lines, *padding, *ripple)?,
+                speech,
+            } => self.assemble(lines, *padding, *ripple, speech.as_ref())?,
             Op::MoveLine {
                 line,
                 to_end,
@@ -850,6 +873,7 @@ impl Timeline {
                 frames,
                 speed,
                 volume,
+                audio_role,
                 look,
                 fit,
                 mirror,
@@ -883,6 +907,9 @@ impl Timeline {
                 }
                 if *detach_mix == Some(true) {
                     c.mix = None;
+                    c.audio_role.clear();
+                } else if let Some(role) = audio_role {
+                    c.audio_role = role.trim().to_owned();
                 }
                 let prior_length = c.frames;
                 let prior_speed = c.speed;

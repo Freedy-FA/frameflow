@@ -143,11 +143,11 @@ def run(root, c, base):
     grouped = c.post(bundle,json={"tasks":[alt["id"],task["id"]]})
     assert grouped.ok and grouped.headers["Content-Type"] == "application/zip"
     with zipfile.ZipFile(BytesIO(grouped.content)) as z:
-        assert z.testzip() is None and len(z.namelist()) == 10
+        assert z.testzip() is None and len(z.namelist()) == 14
         for render in (alt,task):
             folder = render["edit"]["timeline"]["aspect"]+"/"
             assert z.read(folder+"video.mp4") == (root/render["file_path"]).read_bytes()
-            for sidecar in ("subtitles.srt","review.txt","shots.tsv","project.json"):
+            for sidecar in ("subtitles.srt","review.txt","shots.tsv","markers.tsv","audio.tsv","project.json"):
                 item = c.get(prefix+"edits/"+render["id"]+"/handoff/"+sidecar)
                 assert z.read(folder+sidecar) == item.content
     assert not c.get(task_url).json().get("publish_manifest")
@@ -160,13 +160,13 @@ def run(root, c, base):
     assert color_at(dest, 2.8, 300, 400)[0] > 200
     m = post(c, task_url+"/publish", platforms=["douyin"], rights_confirmed=True,
              expected_updated_at=task["updated_at"])["publish_manifest"]
-    assert set(m["edit_files"]) == {"project.json","shots.tsv","review.txt","subtitles.srt"}
+    assert set(m["edit_files"]) == {"project.json","shots.tsv","markers.tsv","audio.tsv","review.txt","subtitles.srt"}
     files = {name: c.get(task_url+"/package/"+name) for name in m["edit_files"]}
     assert all(r.ok for r in files.values())
     assert files["project.json"].json()["timeline"] == result["timeline"]
     assert "v4" in files["review.txt"].text and "主轨\t4" in files["shots.tsv"].text
     assert "拉上窗帘" in files["subtitles.srt"].text and "后续变动" not in files["subtitles.srt"].text
-    for name in ("project.json","subtitles.srt","shots.tsv"):
+    for name in ("project.json","subtitles.srt","shots.tsv","markers.tsv","audio.tsv"):
         assert c.get(prefix+"edits/"+task["id"]+"/handoff/"+name).content == files[name].content
     from_export = dict(id=fresh["id"], revision=4, export=task["id"])
     second=post(c,starts,**dict(setup,name="已导出",source=from_export))

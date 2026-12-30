@@ -46,6 +46,7 @@
   let previewUrl=null,controller=null,drag=null,observer=null,showResult=false,epoch=0;
   let playing=false,animation=0;
   let monitor=null,precise=false,ripple=true,loop=false,rangeIn=null,rangeOut=null;
+  let speechGroups=[],mustKeep=new Set(),cutUnit="speech";
   let selectedLines=new Set(),draftView=null,assembly=null,compare=null;
   let silence={min_ms:500,edge_ms:100,threshold_db:-45};
   let prior=[],priorCount=0,priorRounds=[],savedTrials=[],includeDialogue=false;
@@ -152,11 +153,12 @@
   const exportName=t=>`${t.edit.timeline.title} · v${t.edit.revision} · ${aspect[t.edit.timeline.aspect].split(" ")[1]}`;
   const sidecars=t=>{
     const subtitle=t.edit.timeline.clips.some(c=>c.caption?.trim()||c.cues?.length);
-    const files=[...(subtitle?[["subtitles.srt","字幕 SRT"]]:[]),["shots.tsv","镜头表"],["review.txt","核对单"],["project.json","工程 JSON"]];
+    const files=[...(subtitle?[["subtitles.srt","字幕 SRT"]]:[]),["shots.tsv","镜头表"],["markers.tsv","动作标记"],["audio.tsv","音轨映射"],["review.txt","核对单"],["project.json","工程 JSON"]];
     return `<details class="ed-handoff"><summary>交接文件 · v${t.edit.revision}</summary><div class="ed-row">
       <button type="button" class="mini-button" data-handoff="zip" data-job="${t.id}">MP4 与交接文件 ZIP ↓</button>
+      <button type="button" class="mini-button" data-handoff="portable" data-job="${t.id}">附源素材 ZIP ↓</button>
       ${files.map(([file,label])=>`<button type="button" class="mini-button" data-handoff="${file}" data-job="${t.id}">${label} ↓</button>`).join("")}
-      </div><small>与本次剪辑 MP4 同版。工程仍需本机素材库。${subtitle?"字幕仅含主轨台词。":"本版没有主轨台词。"}</small></details>`;
+      </div><small>与本次剪辑 MP4 同版。换机继续剪，请选择附源素材 ZIP。${subtitle?"字幕仅含主轨台词。":"本版没有主轨台词。"}</small></details>`;
   };
   document.addEventListener("click",async e=>{
     const b=e.target.closest("button[data-handoff]");
@@ -164,14 +166,32 @@
     b.disabled=true;
     try{
       const file=b.dataset.handoff,name=b.closest("[data-export-name]").dataset.exportName;
-      const res=file==="zip"?await fetch("/api/studio/edits/handoff.zip",{
+      const portable=file==="portable";
+      if(portable&&!confirm("将附上工程引用的完整素材，包括未剪入的画面、原声、隐藏轨道。请确认有权分享全部素材。继续下载到本机？"))return;
+      const res=file==="zip"||portable?await fetch("/api/studio/edits/handoff.zip",{
         method:"POST",headers:{...headers,"Content-Type":"application/json"},
-        body:JSON.stringify({tasks:b.dataset.job.split(",")})
+        body:JSON.stringify({tasks:b.dataset.job.split(","),include_sources:portable})
       }):await fetch("/api/studio/edits/"+encodeURIComponent(b.dataset.job)+"/handoff/"+encodeURIComponent(file),{headers});
       if(!res.ok)throw Error((await res.json()).error||"无法下载交接文件");
-      download(await res.blob(),file,name);
+      download(await res.blob(),portable?"zip":file,portable?name+" · 含源素材":name);
     }catch(error){if(dialog.open)message(error.message,true);else showToast(error.message,true);}
     finally{b.disabled=false;}
+  });
+  function cutSources(t){
+    const clips=t.edit.timeline.clips,shots=t.analysis?.shots||[],markers=[];
+    let start=0;
+    const parts=clips.map((c,i)=>{
+      const a=start;start+=c.frames;
+      for(const m of c.markers||[])markers.push(`<li>${time(a+m.at)}　${esc(m.text)} · 镜 ${i+1} +${m.at} 帧</li>`);
+      return `<li>${time(a)} – ${time(start)}　${seconds(c.frames)} 秒</li>`;
+    });
+    const visual=shots.map(s=>`<li>${s.start_seconds.toFixed(3)} – ${s.end_seconds.toFixed(3)} 秒</li>`);
+    return `<details class="shot-details ed-sources"><summary>分段来源 · 原工程 ${clips.length} 段 · ${markers.length} 个标记</summary>
+      <select aria-label="分段来源" data-cut-source><option>原工程分段 · ${clips.length} 段</option><option>画面切点 · ${shots.length?shots.length+" 镜":"待分析"}</option><option>动作标记 · ${markers.length} 个</option></select>
+      <ol>${parts.join("")}</ol><ol hidden>${visual.join("")||"<li>请先运行本机拆镜。</li>"}</ol><ol hidden>${markers.join("")||"<li>此版暂无动作标记。</li>"}</ol></details>`;
+  }
+  document.addEventListener("change",e=>{
+    if(e.target.matches("[data-cut-source]"))e.target.closest("details").querySelectorAll("ol").forEach((list,i)=>{list.hidden=i!==e.target.selectedIndex;});
   });
   window.timelineCard=t=>`<div class="material-entry" data-export-name="${esc(exportName(t))}"><div><strong>时间线成片 · ${t.edit.timeline.clips.length} 段</strong>
     <span>版本 ${t.edit.revision} · ${aspect[t.edit.timeline.aspect]} · ${t.edit.timeline.layers.length} 个附加片段</span></div>
@@ -179,7 +199,7 @@
     <button type="button" class="mini-button" data-action="open-project">打开工程</button>
     ${t.file_path&&!busyStage(t.stage)?'<button class="mini-button" type="button" data-action="next-episode">按成片做下一期</button>':""}
     ${t.stage==="rendering"?'<button type="button" class="mini-button" data-action="cancel-edit">取消导出</button>':""}</div>
-    <details class="shot-details"><summary>剪辑素材来源</summary><ul>${t.edit.assets.map(a=>`<li>${esc(a.name)} · ${esc(a.credit||a.source_url||"本机")}</li>`).join("")}</ul></details>`;
+    ${cutSources(t)}<details class="shot-details"><summary>剪辑素材来源</summary><ul>${t.edit.assets.map(a=>`<li>${esc(a.name)} · ${esc(a.credit||a.source_url||"本机")}</li>`).join("")}</ul></details>`;
   window.cancelTimeline=async id=>{
     const res=await studio("/api/studio/edits/"+id,{});
     showToast(res.cancelled?"已请求取消，工程已保留。":"任务已结束。");
@@ -228,11 +248,12 @@
     clearPreview();
     monitor?.close();monitor=null;
     project=null;
+    if(location.hash.startsWith("#timeline/"))window.history.replaceState(null,"","#timeline");
     observer?.disconnect();
     dialog.innerHTML=`<div class="ed-lobby">
       <header><div><div class="eyebrow">FRAMEFLOW / EDIT</div><h2>时间线剪辑</h2></div>${btn("close","×",'aria-label="关闭剪辑"',"ed-close")}</header>
       <section class="ed-create"><div><h3>从本机开始</h3><p>可以混剪视频和图片，原文件会保留。所有工程自动保存到本机。</p></div>
-      <div class="ed-row">${btn("episode","做下一期")}${btn("speech","剪口播")}${btn("blank","＋ 新建工程","","ed-go")}${file("json","导入工程",".json")}</div></section>
+      <div class="ed-row">${btn("episode","做下一期")}${btn("speech","剪口播")}${btn("blank","＋ 新建工程","","ed-go")}${file("json","导入工程",".json")}${file("relink","重连交接 ZIP",".zip")}</div></section>
       <div class="ed-lists"><section><h3>最近工程 <small>${projects.length}</small></h3>
         ${projects.map(p=>`<div class="ep-project"><button data-ed="open" data-id="${p.id}"><b>${esc(p.title)}</b><small>${shortDate(p.updated_at)} · ${p.count} 段 · ${time(p.frames)} · v${p.revision}</small></button>${btn("episode","做下一期",`data-from="${p.id}"`)}</div>`).join("")||"<p>新建工程，或从已有任务开始剪辑。</p>"}</section>
         <section><h3>从任务创建 <small>${tasks.length}</small></h3>
@@ -249,10 +270,11 @@
     display(p);
   }
   function display(p,startTab="properties"){
-    if(location.hash.startsWith("#timeline/"))window.history.replaceState(null,"","#timeline/"+p.id);
+    if(location.hash==="#timeline"||location.hash.startsWith("#timeline/"))window.history.replaceState(null,"","#timeline/"+p.id);
     clearPreview();
     monitor?.close();monitor=null;
     project=p;
+    speechGroups=p.speech_groups;mustKeep.clear();cutUnit="speech";
     assembly=null;
     clearStrips();
     pickedMedia.clear();
@@ -476,7 +498,7 @@
         let lane=l.start<n&&levels.find(r=>r.end<=l.start);
         if(!lane){lane={end:0,html:""};levels.push(lane);}
         const c=l.content;
-        const label=c.text||(c.voice?"旁白":(c.cover?"配画 · ":"")+asset(c.media)?.name);
+        const label=c.text||c.audio_role||(c.voice?"旁白":(c.cover?"配画 · ":"")+asset(c.media)?.name);
         const hidden=l.start>=n;
         const partial=l.start+l.frames>n;
         lane.end=l.start+l.frames;
@@ -625,6 +647,28 @@
     box.close();
     box.remove();
   }
+  // Review the actual retained intervals. A camera change within one
+  // continuous sentence is not a new dialogue join.
+  function reviewWindows(plan){
+    if(plan.ops.length!==1||plan.ops[0].op!=="assemble"||plan.ops[0].padding)return [];
+    const op=plan.ops[0],rows=transcript(),chosen=new Set(op.lines);
+    const kept=op.speech?op.speech.groups.filter(g=>chosen.has(g[0])):op.lines.map(n=>[n]);
+    const windows=[];
+    const add=(a,b)=>{
+      const last=windows.at(-1);
+      if(last&&last[1]>=a)last[1]=Math.max(last[1],b);
+      else windows.push([a,b]);
+    };
+    add(0,Math.min(plan.after,fps));
+    let at=0,prev=null;
+    for(const g of kept){
+      const a=rows[g[0]-1].start,b=rows[g.at(-1)-1].end;
+      if(prev!==null&&prev!==a)add(Math.max(0,at-fps),Math.min(plan.after,at+fps));
+      at+=b-a;prev=b;
+    }
+    add(Math.max(0,at-fps),at);
+    return at===plan.after&&windows.length>1?windows:[];
+  }
   async function audition(){
     stop();
     const plan=proposal;
@@ -636,7 +680,38 @@
     box.innerHTML=`<header class="ed-row"><h3>建议预览</h3><small>${plan.count} 段 · ${seconds(plan.after)} 秒 · 尚未保存</small></header>
       <video controls playsinline autoplay></video>
       <div class="ed-row">${btn("back-to-plan","返回检查")}${btn("accept-plan","应用全部","","ed-go")}</div>`;
-    box.querySelector("video").src=src;
+    const video=box.querySelector("video"),windows=reviewWindows(plan);
+    if(windows.length){
+      const tools=document.createElement("div");
+      tools.className="ed-row";
+      tools.innerHTML='<button type="button" aria-pressed="true">首尾与剪口</button><button type="button" aria-pressed="false">完整播放</button><small>首尾各 1 秒，剪口前后各 1 秒</small>';
+      video.before(tools);
+      const [highlights,full]=tools.querySelectorAll("button");
+      let index=0;
+      const choose=on=>{
+        index=on?0:-1;
+        highlights.setAttribute("aria-pressed",String(on));
+        full.setAttribute("aria-pressed",String(!on));
+        video.currentTime=0;video.play().catch(()=>{});
+      };
+      highlights.onclick=()=>choose(true);
+      full.onclick=()=>choose(false);
+      const step=()=>{
+        if(!video.isConnected||video.paused)return;
+        if(index>=0&&!video.seeking&&video.currentTime*fps>=windows[index][1]){
+          if(index+1===windows.length){video.pause();return;}
+          video.currentTime=windows[++index][0]/fps;
+        }
+        ticket=requestAnimationFrame(step);
+      };
+      let ticket=0;
+      video.onplay=()=>{
+        cancelAnimationFrame(ticket);
+        if(index>=0&&video.currentTime===0)index=0;
+        step();
+      };
+    }
+    video.src=src;
     box.oncancel=e=>{e.preventDefault();closeAudition();};
     dialog.append(box);
     box.showModal();
@@ -693,6 +768,10 @@
   const timing=c=>num("frames","时长（秒）",seconds(c.frames),.033);
   const start=c=>num("in_frame","素材入点（秒）",seconds(c.in_frame),0,1000000);
   const textarea=(key,label,text,n)=>`<label>${label}<textarea rows="2" name="${key}" maxlength="${n}">${esc(text)}</textarea></label>`;
+  function roleField(c,media,placeholder){
+    const prefix=media.music?"A":media.task?"T":"M";
+    return `<label>声音角色 · ${prefix}-${esc(mediaId(media).slice(0,8))}<input type="text" name="audio_role" maxlength="32" value="${esc(c.audio_role||"")}" placeholder="${placeholder}"></label>`;
+  }
   function clipFields(c){
     const a=asset(c.media);
     return `<h3>片段 ${pad(selected())} <small>${a.frames?seconds(a.frames)+" 秒可用":"静态画面"}</small></h3>
@@ -703,6 +782,7 @@
         ${a.frames?start(c):""}${timing(c)}${num("speed","速度 %",c.speed,50,200,1)}${volume(c)}
         ${num("fade_in","淡入（秒）",seconds(c.fade_in),0,3)}${num("fade_out","淡出（秒）",seconds(c.fade_out),0,3)}
       </div>
+      ${c.mix||a.has_audio?roleField(c,c.mix?.source||c.mix||c.media,c.mix?"绑定音轨，如 口播":"原声"):""}
       ${c.mix?'<label class="ed-check"><input name="detach_mix" type="checkbox">解除绑定的声音，切换至素材原声</label>':!a.has_audio?'<small>此素材没有原声</small>':""}
       ${c.cues?.length?btn("transcript","在文字稿中编辑分句字幕"):textarea("caption","跟随片段的字幕",c.caption,240)}
       ${chosen>0?`<div class="ed-grid"><label>入场转场<select name="transition">${choices(transitions,c.transition)}</select></label>
@@ -769,7 +849,7 @@
       ${c.kind==="text"?textarea("text","文字",c.text,120)+`<label>标题底色<select name="plate">${choices(plates,c.plate||"plain")}</select></label>
         <label class="ed-check"><input type="checkbox" name="yellow" ${c.yellow?"checked":""} ${c.plate==="sun"?"disabled":""}>亮黄色文字（明黄底使用深色字）</label>`:""}
       ${c.kind!=="sound"?animationFields(l):""}
-      ${c.kind==="sound"?`<label class="ed-check"><input type="checkbox" name="repeat" ${c.repeat?"checked":""}>循环播放</label>
+      ${c.kind==="sound"?`${roleField(c,c.media,c.voice?"旁白":c.repeat||c.duck?"配乐":"附加音轨，如 拟音")}<label class="ed-check"><input type="checkbox" name="repeat" ${c.repeat?"checked":""}>循环播放</label>
         <label class="ed-check"><input type="checkbox" name="voice" ${c.voice?"checked":""}>作为旁白，触发配乐避让</label>
         <label class="ed-check"><input type="checkbox" name="duck" ${c.duck?"checked":""} ${c.voice?"disabled":""}>自动避让主轨和旁白</label>`:""}
       </fieldset>
@@ -823,6 +903,36 @@
       default:return JSON.stringify(op);
     }
   }
+  function speechPanel(){
+    return `<details id="ed-grouping" class="ed-block"><summary>口播分组 · ${speechGroups.length} 组${mustKeep.size?" · 必留 "+mustKeep.size+" 行":""}</summary>
+      <small>分组只影响本次按时长试剪。按句末标点和字幕间隔初分，组内停顿保留。勾选连续行可一起剪，也可用原稿 SRT 校准。</small>
+      <div class="ed-row ed-line-tools">${btn("group-bind","一起剪")}${btn("group-break","拆成单行")}${btn("group-require","设为必留")}${btn("group-release","取消必留")}</div>
+      <div class="ed-row ed-line-tools">${file("script","映射原稿 SRT",".srt")}${btn("group-reset","还原初分")}${btn("group-assistant","按组试剪","","ed-go")}</div>
+      <small>保存试剪方案可保留分组和必留设置。不会合并显示字幕。</small></details>`;
+  }
+  function groupChange(action){
+    const ns=[...selectedLines].sort((a,b)=>a-b);
+    if(action==="group-reset"){speechGroups=project.speech_groups;mustKeep.clear();}
+    else {
+      if(!ns.length)throw Error("请先勾选文字稿里的字幕行。");
+      if(action==="group-bind"){
+        if(ns.length<2||ns.at(-1)-ns[0]+1!==ns.length)throw Error("一起剪需要勾选至少两行连续字幕。");
+        const first=speechGroups.findIndex(g=>g.includes(ns[0])),last=speechGroups.findIndex(g=>g.includes(ns.at(-1)));
+        speechGroups=[...speechGroups.slice(0,first),speechGroups.slice(first,last+1).flat(),...speechGroups.slice(last+1)];
+      }else if(action==="group-break"){
+        speechGroups=speechGroups.flatMap(g=>g.some(n=>selectedLines.has(n))?g.map(n=>[n]):[g]);
+      }else for(const n of ns)mustKeep[action==="group-require"?"add":"delete"](n);
+    }
+    refreshGroups();
+  }
+  function refreshGroups(){
+    const y=$("#ed-lines").scrollTop;
+    cutUnit="speech";selectedLines.clear();
+    $("#ed-grouping").outerHTML=speechPanel();
+    $("#ed-grouping").open=true;
+    listLines();$("#ed-lines").scrollTop=y;
+    message(`共 ${speechGroups.length} 组，已指定必留 ${mustKeep.size} 行。字幕未改动。`);
+  }
   function linePanel(){
     const rows=transcript();
     const bar=proposal?.pool?`<h3>配画试剪 <small>${proposal.byMark?"按标记":"按台词"} · 本机</small></h3>`:`<h3>文字稿 <small>${rows.length} 句 · 本机</small></h3>`;
@@ -861,6 +971,7 @@
         <div class="ed-row"><button class="ed-go" type="submit">应用样式</button>${btn("reset","还原")}</div></form>
         <div class="ed-row ed-line-tools">${btn("highlights","本机逐词高亮")}${btn("clear-highlights","清除高亮",rows.some(l=>l.words)?"":"disabled")}</div>
         <small>处理已勾选的句子，未勾选时处理全部。自动定位会替换该句已有高亮，也可点「编辑 → 手动高亮」。</small></details>
+        ${speechPanel()}
         <div class="ec-query"><input id="ed-line-search" type="search" value="${esc(lineFilter)}" placeholder="查找字幕" aria-label="查找字幕">${btn("cleanup","批量剪词",'title="查找语气词、重复词或指定词，试听后试剪"')}</div>
         <div class="ed-row ed-line-tools">${btn("all-lines","选中结果")}${btn("none-lines","清空")}<small id="ed-count"></small>
           ${btn("cut-lines","剪掉所选")}${btn("keep-lines","仅保留所选")}${btn("assemble","按句组片","","ed-go")}${btn("cutaways","配画面")}</div>
@@ -898,12 +1009,16 @@
     const list=$("#ed-lines");
     if(!list)return;
     const q=lineFilter.trim().toLowerCase();
+    const labels=speechGroups.flatMap(g=>{
+      const pinned=g.some(n=>mustKeep.has(n));
+      return g.map(n=>(mustKeep.has(n)?"必留 ":pinned?"随组保留 ":"")+(g.length>1?`同组 ${g[0]}–${g.at(-1)}`:""));
+    });
     list.innerHTML=transcript().map((l,i)=>{
       if(!l.text.toLowerCase().includes(q))return "";
       const attr=`data-line="${i+1}"`;
       return `<article data-row="${i+1}">
         <input type="checkbox" data-sentence="${i+1}" aria-label="选择第 ${i+1} 句" ${selectedLines.has(i+1)?"checked":""}>
-        ${btn("locate-line",`<small>${pad(i+1)}　${time(l.start)} – ${time(l.end)}</small><span>${esc(l.text)}</span>`,attr)}
+        ${btn("locate-line",`<small>${pad(i+1)}　${time(l.start)} – ${time(l.end)}</small>${labels[i]?`<small class="ed-group-tag">${labels[i]}</small>`:""}<span>${esc(l.text)}</span>`,attr)}
         <div>${reuse.lineButton(i)}${btn("listen-line","▶",attr+` aria-label="播放第 ${i+1} 句"`)}${btn("edit-line","编辑",attr)}${btn("phrase","剪词",attr+' title="句内精剪"')}</div>
       </article>`;
     }).join("")||'<p class="ed-note">没有匹配的字幕。</p>';
@@ -1109,6 +1224,15 @@
     if(p.ops.length===1&&first.op==="assemble"&&!p.fromLines&&!first.padding&&
         first.lines.every((n,i)=>!i||n>first.lines[i-1])){
       const kept=new Set(first.lines);
+      if(first.speech){
+        const {groups,must_keep}=first.speech,rows=transcript();
+        p.checked=groups.map(g=>kept.has(g[0]));
+        return groups.map(g=>{
+          const take=g[0],end=g.at(-1),locked=g.some(n=>must_keep.includes(n));
+          const span=seconds(rows[end-1].end-rows[take-1].start);
+          return {take,end,lines:g,locked,label:`${locked?"必留 · ":""}${pad(take)}${take!==end?"–"+pad(end):""}　${g.map(n=>rows[n-1].text).join(" / ")} · ${span} 秒`};
+        });
+      }
       p.checked=transcript().map((_,i)=>kept.has(i+1));
       return transcript().map((l,i)=>({take:i+1,label:`${pad(i+1)}　${l.text} · ${seconds(l.end-l.start)} 秒`}));
     }
@@ -1143,11 +1267,11 @@
       <p>${seconds(p.before)} → ${seconds(p.after)} 秒 · 修改后 ${p.count} 段</p>
       ${relevant?`<p>${linked?"未锁定的附加片段跟随主轨，锁定的保留原位置。":"仅剪主轨，附加片段保留原位置。"}</p>`:""}
       ${relevant&&p.layers?reuse.layerChanges(doc().layers,p.layers):""}
-      ${list.length>1&&list[0].locked?'<small>有先后依赖的操作会一起应用。</small>':""}
-      ${list[0]?.take?'<small>勾选要保留的台词，可增减句子。手动调整后以实际时长为准。</small>':""}
+      ${list.length>1&&list[0].locked&&!list[0].take?'<small>有先后依赖的操作会一起应用。</small>':""}
+      ${list[0]?.take&&p.ops[0].speech?`<small>${p.ops[0].speech.unit==="lines"?"按行勾选":"按组勾选"}，必留项已锁定。上限 ${p.ops[0].speech.max_frames} 帧。</small>`:list[0]?.take?'<small>勾选要保留的台词，可增减句子。手动调整后以实际时长为准。</small>':""}
       <div class="ed-checklist">${list.map((row,i)=>p.pool?footageRow(p,i):`<div>
-        <label class="ed-check">${list.length>1&&!row.locked?`<input type="checkbox" data-review="${i}" ${p.checked[i]?"checked":""}>`:""}${esc(row.label)}</label>
-        ${row.take?btn("trial-listen","▶",`data-line="${row.take}" aria-label="试听原第 ${row.take} 句"`):row.listen!=null?btn("listen-mark","▶",`data-at="${row.listen}" title="试听标记附近"`):row.range||row.at!=null?btn("listen-cut","▶",`data-review-id="${i}" title="带前后各半秒试听原片"`):""}</div>`).join("")}</div>
+        <label class="ed-check">${list.length>1&&(!row.locked||row.take)?`<input type="checkbox" ${row.locked?"disabled":""} data-review="${i}" ${p.checked[i]?"checked":""}>`:""}${esc(row.label)}</label>
+        ${row.take?btn("trial-listen","▶",`data-line="${row.take}" data-end="${row.end??row.take}" aria-label="试听原第 ${row.take} 句"`):row.listen!=null?btn("listen-mark","▶",`data-at="${row.listen}" title="试听标记附近"`):row.range||row.at!=null?btn("listen-cut","▶",`data-review-id="${i}" title="带前后各半秒试听原片"`):""}</div>`).join("")}</div>
       ${p.transcript?`<div class="ed-line-draft">${p.transcript.map((l,i)=>`<p><small>${pad(i+1)}　${time(l.start)} – ${time(l.end)}</small><br>${esc(l.text)}</p>`).join("")}</div>`:""}
       <div class="ed-row">${p.after?btn("compare-plan","即时对比")+btn("audition","▶ 预览建议"):""}${btn("apply-suggestion",n===list.length?"应用全部":`应用 ${n} 项`,"","ed-go")}
       ${!p.fromLines&&p.after?btn("refine","继续调整"):""}${p.batch?btn("cleanup","调整切点"):""}${p.ops.length===1&&p.ops[0]?.op==="cut_words"?btn("phrase","调整切点",`data-line="${p.ops[0].line}"`):""}${btn("dismiss","放弃")}</div>
@@ -1161,7 +1285,7 @@
     if(!checked.some(Boolean)){el.checked=true;throw Error("至少选择一项，或点「放弃」。");}
     const original=p.original??=p.ops;
     const key=original[0].op==="cut_phrases"?"cuts":p.all[0].range?"ranges":p.all[0].at!=null?"points":null;
-    const ops=p.all[0].take?[{...original[0],lines:p.all.filter((_,i)=>checked[i]).map(row=>row.take)}]:
+    const ops=p.all[0].take?[{...original[0],lines:p.all.filter((_,i)=>checked[i]).flatMap(row=>row.lines||[row.take])}]:
       key?[{...original[0],[key]:original[0][key].filter((_,i)=>checked[i])}]:original.filter((_,i)=>checked[i]);
     const y=$(".ed-checklist").scrollTop;
     const scroll=$("#ed-fields").scrollTop;
@@ -1175,19 +1299,28 @@
         for(const h of p.batch.results)h.checked=cuts.some(c=>c.line===h.line&&c.from===h.from&&c.to===h.to&&c.start===h.start&&c.end===h.end);
       }
       if(p.rounds)p.rounds.at(-1).end=ops.length;
-      p.summary=p.all[0].take?`按原顺序保留 ${ops[0].lines.length} / ${checked.length} 句`:
+      p.summary=p.all[0].take?`按原顺序保留 ${ops[0].lines.length} / ${transcript().length} 行字幕`:
         `已选 ${checked.filter(Boolean).length} / ${checked.length} 项`;
       $(".ed-plan").outerHTML=reviewPlan(p);
       $(".ed-checklist").scrollTop=y;$("#ed-fields").scrollTop=scroll;
     }catch(e){el.checked=!el.checked;throw e;}
   }
+  function unitHint(){
+    if(prior.length){
+      const cut=prior.at(-1).speech;
+      if(cutUnit==="speech"&&cut&&cut.unit!=="lines")return "继续压缩会保留上一轮的句组和必留项，按草稿重新编号。";
+      if(cutUnit==="lines"&&cut?.unit==="lines")return "继续按行压缩会保留上一轮的必留项，按草稿重新编号。";
+      return "台词按当前草稿重新编号，不沿用原工程的手动分组和必留项。";
+    }
+    return (cutUnit==="speech"?`${speechGroups.length} 组 · 可在文字稿中调整分组`:"各行独立取舍")+` · 必留 ${mustKeep.size} 行`;
+  }
   function dialogueControls(){
     const target=Math.max(1,Math.min(30,Math.floor(total()/fps*.65)));
     return `<details class="ed-block ed-dialogue-tools"><summary>按台词或时长试剪</summary>
-      <label>想怎么剪<select id="ed-intent">${choices({compact:"按时长保留整句",front:"把这句移到片头",end:"把这句移到片尾",keep:"只留匹配的句子",cut:"剪掉匹配的句子"},"compact")}</select></label>
-      <label id="ed-duration-wrap">目标上限（秒）<input type="number" min="1" max="1800" step="0.1" value="${target}" id="ed-duration"></label>
+      <label>想怎么剪<select id="ed-intent">${choices({compact:"按时长压缩",front:"把这句移到片头",end:"把这句移到片尾",keep:"只留匹配的句子",cut:"剪掉匹配的句子"},"compact")}</select></label>
+      <label id="ed-duration-wrap">目标上限（秒）<input type="number" min="1" max="1800" step="0.01" value="${target}" id="ed-duration"></label>
       <label>台词关键词<input type="text" maxlength="120" placeholder="如 灯塔，按时长剪时可不填" id="ed-keyword"></label>
-      <small>按时长剪会优先保留包含关键词的整句，其他句子按时长搭配。请检查上下文。</small>
+      <small>先满足必留，再按可用时长选取。请检查上下文。</small>
       ${btn("dialogue-prompt","填入要求")}</details>`;
   }
   function dialoguePrompt(){
@@ -1258,6 +1391,12 @@
   function showTrial(p){
     stop();
     prior=[];priorRounds=[];includeDialogue=useModel=false;
+    const cut=p.ops[0]?.speech;
+    if(cut){
+      cutUnit=cut.unit||"speech";
+      speechGroups=cutUnit==="speech"?cut.groups:project.speech_groups;
+      mustKeep=new Set(cut.must_keep);
+    }
     question=p.rounds.at(-1).prompt;
     proposal=p;tab="assistant";fields();
     $(".ed-plan").scrollIntoView({block:"nearest"});
@@ -1302,7 +1441,8 @@
       '<p class="ed-note">先试剪再应用。多条本机指令用分号隔开。</p>'}
       <select id="ed-engine" aria-label="解析方式"><option value="local">本机指令 · 离线</option><option value="model" ${useModel?"selected":""}>使用已配置的模型</option></select>
       <textarea id="ed-question" maxlength="1000" rows="3" aria-label="剪辑要求" placeholder="全片叠化；金色字幕；第1段推近到130%">${esc(question)}</textarea>
-      ${!useModel&&transcript().length?`${dialogueControls()}<div class="ed-row ed-examples">${["清理口头禅","清理重复词","逐词高亮"].map(x=>btn("example",x)).join("")}</div>
+      ${!useModel&&transcript().length?`<label>压缩方式<select id="ed-unit">${choices({speech:"按口播句组剪",lines:"按字幕行剪"},cutUnit)}</select></label>
+        <small id="ed-unit-info">${unitHint()}</small>${dialogueControls()}<div class="ed-row ed-examples">${["清理口头禅","清理重复词","逐词高亮"].map(x=>btn("example",x)).join("")}</div>
         <small>试试「剪掉第1句里的那个」或「批量剪掉『那个』」。可在文字稿中逐处调切点。</small>`:""}
       ${useModel?`<label class="ed-check"><input id="ed-dialogue" type="checkbox" ${includeDialogue?"checked":""}>附带逐句文字稿和时间码，允许建议按句剪除或重新编排</label>
         <label class="ed-check"><input id="ed-consent" type="checkbox">同意将本次要求、主轨参数、片段字幕与上面选中的内容发给所配模型，可能计费。不发送媒体、路径或素材编号。</label>`:
@@ -1582,6 +1722,10 @@
     prior=[];selectedLines.clear();assembly=null;rangeIn=rangeOut=null;
     lineDraft=null;
     proposal=null;
+    if(saved.transcript.length!==transcript().length||saved.transcript.some((l,i)=>{
+      const old=transcript()[i];
+      return l.start!==old.start||l.end!==old.end||l.text!==old.text;
+    })){speechGroups=saved.speech_groups;mustKeep.clear();}
     project=saved;
     chosen=Math.max(0,Math.min(after.clip??chosen,doc().clips.length-1));
     layerIndex=after.layer??-1;
@@ -1608,6 +1752,7 @@
     for(const el of f){
       if(!el.name||el.name.startsWith("key_"))continue;
       const k=el.name;
+      if(k==="audio_role"&&!el.value&&!((layerIndex>=0?focused().content:clip()).audio_role))continue;
       if(k.startsWith("grade_")){
         (values.grade??={})[k.slice(6)]=el.valueAsNumber;continue;
       }
@@ -1849,6 +1994,13 @@
     return change([{op:"insert",at:at+1,item:{media:m,frames:len}}],{clip:at});
   }
   async function upload(kind,files){
+    if(kind==="script"&&files.length){
+      if(files[0].size>512000)throw Error("原稿 SRT 最大 512 KB。");
+      const original=project;
+      const result=await request(route("/speech-groups"),{revision:original.revision,script_srt:await files[0].text()});
+      if(original!==project||!$("#ed-grouping"))return;
+      speechGroups=result.groups;refreshGroups();return;
+    }
     if(!files.length||!discard())return;
     if(kind==="srt"){
       const gen=epoch;
@@ -1859,6 +2011,20 @@
       try{srt=new TextDecoder("utf-8",{fatal:true}).decode(data);}
       catch{throw Error("请先将字幕另存为 UTF-8 编码的 SRT 文件。");}
       return linePlan({op:"import_srt",srt});
+    }
+    if(kind==="relink"){
+      if(!confirm("将导入 ZIP 中的源素材并新建独立工程。请确认有权导入和编辑这些素材。"))return;
+      const gen=epoch;
+      message("正在本机校验交接包、重连素材…");
+      const restored=await api("/api/studio/edits/relink?rights_confirmed=true",{method:"POST",headers:{...headers,"Content-Type":"application/zip"},body:files[0]});
+      if(gen!==epoch)return;
+      // The import has already committed. Reload must reopen this new project
+      // even if the subsequent library refresh fails.
+      window.history.replaceState(null,"","#timeline/"+restored.id);
+      try{await library();}
+      catch(error){throw Error("工程已重连，素材库刷新失败。刷新页面可直接打开新工程。"+error.message);}
+      if(gen!==epoch)return;
+      display(restored);message("已重连素材并新建独立工程。");return;
     }
     if(kind==="json"){
       if(files[0].size>1_000_000)throw Error("工程文件过大。");
@@ -2080,9 +2246,14 @@
       tab=a;fields();return;
     }
     switch(a){
+      case "group-bind":case "group-break":case "group-require":case "group-release":case "group-reset":
+        return groupChange(a);
+      case "group-assistant":
+        prior=[];proposal=null;useModel=false;cutUnit="speech";tab="assistant";fields();
+        $(".ed-dialogue-tools").open=true;$("#ed-duration").focus();return;
       case "trial-listen":{
         const row=transcript()[+target.dataset.line-1];
-        stop();return play(row.end,row.start);
+        stop();return play(transcript()[+target.dataset.end-1].end,row.start);
       }
       case "dialogue-prompt":return dialoguePrompt();
       case "trials":return listTrials();
@@ -2303,10 +2474,14 @@
         const gen=epoch,prompt=question,model=useModel,at=head;
         const command=prompt.trim().replace(/。$/,"");
         const broll=!model&&["按台词配画面","按顺序配画面","按标记配画面"].includes(command)?footageRequest(command):undefined;
+        const compact=!model&&/(?:^|[；;\n])\s*(压缩到|精简到|剪到)/.test(command)?{
+          unit:cutUnit,groups:!prior.length&&cutUnit==="speech"?speechGroups:undefined,
+          must_keep:prior.length?[]:[...mustKeep]
+        }:undefined;
         let p;
         try{
           const response=await fetch(root+route("/suggest"),{method:"POST",headers:{...headers,"Content-Type":"application/json"},
-            body:JSON.stringify({revision:project.revision,clip:prior.length?Math.min(n,priorCount):n,playhead:head,prompt,model,consent,dialogue:includeDialogue,ripple,silence,prior,broll}),signal:current.signal});
+            body:JSON.stringify({revision:project.revision,clip:prior.length?Math.min(n,priorCount):n,playhead:head,prompt,model,consent,dialogue:includeDialogue,ripple,silence,prior,broll,compact}),signal:current.signal});
           const raw=await response.text();
           current.signal.throwIfAborted();
           try{p=JSON.parse(raw);}catch{throw Error("无法解析剪辑建议，请检查参数。");}
@@ -2315,7 +2490,7 @@
           cancel.hidden=true;cancel.textContent="取消预览";
           if(controller===current)controller=null;
         }
-        if(gen!==epoch||!project||question!==prompt||model!==useModel||selected()!==n||at!==head)return;
+        if(gen!==epoch||!project||compact&&compact.unit!==cutUnit||question!==prompt||model!==useModel||selected()!==n||at!==head)return;
         p.rounds=[...(prior.length?priorRounds:[]),{prompt,end:p.ops.length}];
         if(p.ops.length===1&&p.ops[0].op==="cut_words")p.at=p.ops[0].start;
         if(p.ops.length===1&&p.ops[0].op==="cut_phrases"){
@@ -2452,6 +2627,16 @@
     if(el.dataset.review!=null){
       if(busy){el.checked=!el.checked;return;}
       return run("正在核对所选项…",()=>reviewChange(el));
+    }
+    if(el.id==="ed-unit"){
+      cutUnit=el.value;
+      if(proposal){
+        const open=$(".ed-dialogue-tools")?.open;
+        proposal=null;fields();
+        if(open)$(".ed-dialogue-tools").open=true;
+      }
+      else $("#ed-unit-info").textContent=unitHint();
+      return;
     }
     if(el.id==="ed-intent")$("#ed-duration-wrap").hidden=el.value!=="compact";
     if(el.id==="ed-trial-a"||el.id==="ed-trial-b"){

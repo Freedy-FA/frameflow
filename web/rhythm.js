@@ -1,39 +1,5 @@
 "use strict";
 
-// A measured draft is deliberately limited to shot lengths, aspect and sound.
-// The caller reviews the suggested direction before anything enters the library.
-function measuredSkill(tasks,timing) {
-  const analyses=tasks.map(t=>t.analysis);
-  const aspectOf=a=>a.width===a.height?"square":a.width>a.height?"landscape":"vertical";
-  const counts=new Map();
-  for(const a of analyses){
-    const value=aspectOf(a);
-    counts.set(value,(counts.get(value)||0)+1);
-  }
-  const aspect=[...counts].sort((a,b)=>b[1]-a[1])[0][0];
-  const orientation={square:"方形",landscape:"横屏",vertical:"竖屏"}[aspect];
-  const total=secondsSum(timing), first=timing[0], last=timing.at(-1);
-  const pace=total/timing.length<1.6?"快剪":total/timing.length>4?"慢叙事":"节奏剪辑";
-  const shortest=Math.min(...timing), longest=Math.max(...timing);
-  const hold=timing.indexOf(longest)+1;
-  const sounds=analyses.filter(a=>a.has_audio);
-  const pulses=sounds.map(a=>a.audio?.pulse_bpm).filter(Boolean);
-  const lo=Math.min(...pulses), hi=Math.max(...pulses);
-  let music="优先保留自然声或留白。需要配乐时，选择可授权使用的伴奏，避免盖过人声。";
-  if(!sounds.length) music="以静音画面传达信息，靠切换画面形成节奏，配乐可留空。";
-  else if(pulses.length) music="混音中检测到的脉冲约 "+(lo===hi?lo:lo+"–"+hi)+" BPM，可能包含口播和音效。选择授权配乐时，试听重拍与切点是否协调。";
-  const single=timing.length===1;
-  const structure=single?"用一个连续镜头完成呈现，让主体的变化带动叙事。":
-    "开场用 "+first+" 秒交代主体，"+(timing.length>2?"中间用动作或视角变化推进，":"")+"结尾留 "+last+" 秒展示结果。";
-  const rhythm=timing.length+" 镜共 "+total+" 秒。"+(shortest===longest?"每镜停留 "+first+" 秒。":
-    "短镜头用 "+shortest+" 秒衔接动作，第 "+hold+" 镜停留 "+longest+" 秒，承载重点。");
-  return {aspect,timing,level:"timing",references:tasks.map(t=>t.id),measured:true,
-    rules:{name:orientation+pace+" · "+timing.length+" 镜",look:"natural",
-      summary:single?"开场直接展示主体，在同一场景内完成一次变化。":"用第一个画面点明主题，按时长表安排信息密度，给重点画面留足时间。",
-      structure,rhythm,visuals:"采用"+orientation+"构图，主体放在可见区域内，给字幕留出空间。"+(single?"":"相邻镜头保持动作或视线衔接。"),
-      narration:shortest<1.5?"短镜头留白，将完整的一句话放在停留较久的画面上。":"让每个画面只表达一个重点，口播和字幕在画面切换前收束。",music}};
-}
-
 function secondsSum(times) {
   return Number(times.reduce((a,b)=>a+b,0).toFixed(3));
 }

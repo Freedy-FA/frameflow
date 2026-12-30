@@ -198,7 +198,7 @@
         const t=taskById(id);
         return `<div class="st-ref">${t?.analysis?`<img alt="" src="/api/tasks/${encodeURIComponent(id)}/shots/1/frame">`:`<span>${String(i+1).padStart(2,"0")}</span>`}
           <div><strong>${esc(t?.title||"任务已丢失")}</strong><small>${t?.analysis ? `${t.analysis.shots.length} 镜 · ${t.analysis.duration_seconds.toFixed(1)} 秒` : "待分析"} ${t?.douyin?`<a href="/api/tasks/${encodeURIComponent(id)}/source" download>下载播放版</a>`:""}</small>
-          ${t?.analysis?`<details><summary>声音与镜头</summary>${soundtrack(t)}<a href="/api/tasks/${encodeURIComponent(id)}/analysis/report" target="_blank" rel="noopener">逐镜查看 ↗</a></details>`:""}</div>
+          ${t?.edit?`<small>原工程 ${t.edit.timeline.clips.length} 段 · ${t.edit.timeline.clips.reduce((n,c)=>n+(c.markers?.length||0),0)} 个动作标记</small>`:""}${t?.analysis?`<details><summary>声音与镜头</summary>${soundtrack(t)}<a href="/api/tasks/${encodeURIComponent(id)}/analysis/report" target="_blank" rel="noopener">逐镜查看 ↗</a></details>`:""}</div>
           ${i?`<button data-st="first" data-id="${esc(id)}" title="设为逐镜参考首片">↑</button>`:""}
           <button data-st="remove" data-id="${esc(id)}" aria-label="移除参考片 ${i+1}">×</button></div>`;
       }).join("")||`<button data-st="example" class="sk-coast">
@@ -208,7 +208,7 @@
       <select id="st-local-ref" aria-label="从已有任务添加参考片"><option value="">＋ 从已有任务选择</option>${other.map(t=>option(t.id,t.title)).join("")}</select>`;
   }
   function ingest(){
-    const localReady=d.references.length&&d.references.every(id=>taskById(id)?.analysis);
+    const localReady=d.references.length&&d.references.every(id=>taskById(id)?.analysis||taskById(id)?.edit);
     return `<div class="st-split">
       <div><div class="st-row sk-learn"><h3>从参考片学习</h3><button class="text-button" data-st="studies">复述记录 ↗</button></div>
         <p>批量粘贴抖音公开链接或分享文案。AI 会逐条复述，再提炼出可复用的拍摄和剪辑规则。</p>
@@ -222,7 +222,7 @@
       <div id="st-batch" class="st-note" ${d.batch?.groups.length?"":"hidden"}>${batchNote()}</div>
       <div class="st-actions"><small>${cfg.vision?`视觉模型 · ${esc(cfg.vision)}`:'<button class="text-button" data-st="settings">设置视觉模型 ↗</button>'} · 每 6 条一组，模型调用可能收费</small>
       <div class="st-row">${btn("local","本机拆镜与测音")}${btn("analyze","AI 复述并提炼 Skill →",true)}</div></div>
-      ${localReady?`<div class="st-note st-row"><span>${d.references.length>1?"从 "+d.references.length+" 条参考片提炼共同节奏，也可单独选一条。":"用已拆解的镜头节奏起草规则。"}全程在本机完成。</span>${btn("local-skill","用本机分析创建 Skill")}</div>`:""}
+      ${localReady?`<div class="st-note st-row"><span>${d.references.length>1?"从 "+d.references.length+" 条参考片提炼共同节奏，也可单独选一条。":"从工程分段、画面切点或动作标记起草规则。"}全程在本机完成。</span>${btn("local-skill","用本机分析创建 Skill")}</div>`:""}
       ${skills.picks()}`;
   }
 
@@ -339,8 +339,11 @@
   function timing(){return d.skill?d.skillTiming:referenceTiming();}
   async function editReferenceSkill(local){
     const refs=d.references.map(taskById);
+    if(local){
+      const draft=await studio("skills/measure",{references:d.references,choices:true});
+      return skills.edit(draft);
+    }
     if(refs.some(t=>!t?.analysis)){
-      if(local)throw Error("请先完成每条参考片的拆镜。");
       return skills.edit({rules:d.report.rules,references:[],timing:[],aspect:d.aspect,level:"story"});
     }
     const choices=refs.map((t,i)=>{
@@ -353,11 +356,10 @@
       const timing=await studio("skills/rhythm",{references:d.references});
       const combined={timing,name:(refs.length===1?"适配逐镜限制":`综合 ${refs.length} 条参考片`)+` · ${timing.length} 镜 / ${secondsSum(timing)} 秒`,
         detail:(refs.length>1?"对齐每条视频的镜头顺序，用中位数估计总长和相对切点。":"原始时长超出范围，已重新分配。")+"最多 30 镜、180 秒，每镜 0.25–30 秒。"};
-      choices.splice(!local&&d.level==="timing"&&!choices[0].disabled?1:0,0,combined);
+      choices.splice(d.level==="timing"&&!choices[0].disabled?1:0,0,combined);
     }
     const timing=choices[0].timing;
-    const draft=local?{...measuredSkill(refs,timing),suggest:times=>measuredSkill(refs,times).rules}:
-      {rules:d.report.rules,references:d.references,timing,aspect:d.aspect,level:d.level};
+    const draft={rules:d.report.rules,references:d.references,timing,aspect:d.aspect,level:d.level};
     skills.edit({...draft,choices:choices.length>1?choices:[]});
   }
   function studyView(){
@@ -776,7 +778,8 @@
       case "timeline":return run("正在打开本机时间线…",async()=>{
         if(d.plan.scenes.some(s=>!itemById(s.material_id)))throw Error("请先补齐分镜素材。");
         if(d.voice&&!confirm("直接剪辑将使用现有素材，不会生成 AI 配音。如要保留配音，请先合成后再剪。继续打开时间线？"))return;
-        await window.openTimeline({kind:"storyboard",plan:d.plan,aspect:d.aspect,look:d.report.rules?.look||"natural",subtitles:d.subtitles,music:d.music,original_audio:d.originalAudio});
+        const markers=skills.actions(d.skill,d.plan.scenes);
+        await window.openTimeline({kind:"storyboard",markers,plan:d.plan,aspect:d.aspect,look:d.report.rules?.look||"natural",subtitles:d.subtitles,music:d.music,original_audio:d.originalAudio});
       });
       case "receipts":return run("正在查询发布记录…",()=>window.studioDelivery(taskById(d.output),"receipts"));
       case "send":return window.studioDelivery(taskById(d.output),"dispatch");

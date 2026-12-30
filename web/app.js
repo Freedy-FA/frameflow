@@ -78,7 +78,7 @@ function packageLinks(task) {
   const targets = platforms.filter(([code]) => m.platforms.includes(code)).map(([, name]) => name).join("、");
   const assets = [[m.video_file, "视频"], ...(m.covers || []).map(c => [c.file, c.ratio === "3x4" ? "竖封面" : "横封面"]), [m.caption_file, "文案"], ["manifest.json", "清单"]];
   for(const file of m.edit_files||[]){
-    const label={"project.json":"工程","shots.tsv":"镜头表","subtitles.srt":"主轨字幕","review.txt":"核对清单"}[file];
+    const label={"project.json":"工程","shots.tsv":"镜头表","markers.tsv":"动作标记","audio.tsv":"音轨映射","subtitles.srt":"主轨字幕","review.txt":"核对清单"}[file];
     if(label)assets.push([file,label]);
   }
   return `<section class="package-result">

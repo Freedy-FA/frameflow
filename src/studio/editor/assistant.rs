@@ -29,6 +29,8 @@ pub struct Request {
     #[serde(default)]
     pub prior: Vec<Op>,
     #[serde(default)]
+    pub compact: super::grouping::Options,
+    #[serde(default)]
     pub silence: Silence,
     pub broll: Option<super::broll::Pool>,
     #[serde(default)]
@@ -145,8 +147,11 @@ pub async fn propose(
                 && p.ops.len() <= 120
                 && p.ops.iter().all(|op| match op {
                     Op::Set {
-                        media, detach_mix, ..
-                    } => media.is_none() && detach_mix.is_none(),
+                        media,
+                        detach_mix,
+                        audio_role,
+                        ..
+                    } => media.is_none() && detach_mix.is_none() && audio_role.is_none(),
                     Op::EditLine { line, .. } => r.dialogue && line.is_some(),
                     Op::Excise { .. } | Op::Assemble { .. } | Op::MoveLine { .. } => r.dialogue,
                     Op::Layer { item, index } =>
@@ -239,7 +244,13 @@ fn linked(t: &Timeline, op: Op, ripple: bool) -> Result<Op> {
         })
     };
     Ok(match op {
-        Op::Assemble { lines, padding, .. } => Op::Assemble {
+        Op::Assemble {
+            lines,
+            padding,
+            speech,
+            ..
+        } => Op::Assemble {
+            speech,
             lines,
             padding,
             ripple,
@@ -328,6 +339,7 @@ fn batch(t: &Timeline, phrase: &str, ripple: bool) -> Result<Option<Vec<Op>>> {
             })
             .collect::<Result<Vec<_>>>()?;
         return Ok(Some(vec![Op::Assemble {
+            speech: None,
             lines,
             padding: 0,
             ripple,
@@ -555,14 +567,51 @@ fn local(t: &Timeline, r: &Request) -> Result<Proposal> {
     let mut ops = Vec::new();
     let mut notes = Vec::new();
     let mut working = t.clone();
+    let mut compact = &r.compact;
+    let mut inherited;
+    // A semicolon-separated prompt can contain several cuts. Keep the same
+    // numbering rules as successive requests, even with a style edit between
+    // cuts. A reordered transcript must never silently retarget a pin.
+    let rows = |timeline: &Timeline| {
+        timeline
+            .transcript()
+            .iter()
+            .map(|l| (l.start, l.end, l.text.to_owned()))
+            .collect::<Vec<_>>()
+    };
+    let chained = text.contains(['；', ';', '\n']);
+    let mut bound = (chained && compact.references_rows()).then(|| rows(t));
     for raw in text
         .split(['；', ';', '\n'])
         .filter(|x| !x.trim().is_empty())
     {
         ensure!(ops.len() < 120, "一次最多 120 个操作");
         let phrase = raw.trim();
-        if let Some((op, note)) = super::dialogue::instruction(&working, phrase, r.ripple)? {
+        if let Some((op, note)) = super::dialogue::instruction(&working, phrase, r.ripple, compact)?
+        {
+            let timed = matches!(
+                op,
+                Op::Assemble {
+                    speech: Some(_),
+                    ..
+                }
+            );
+            if timed && let Some(original) = &bound {
+                ensure!(
+                    *original == rows(&working),
+                    "前面的操作已改变台词或顺序，请按当前草稿重新核对分组和必留行"
+                );
+            }
             append(&mut working, &mut ops, op)?;
+            if timed && chained {
+                inherited = super::grouping::Options {
+                    unit: compact.unit,
+                    ..Default::default()
+                };
+                inherited.continue_from(ops.last().unwrap());
+                compact = &inherited;
+                bound = compact.references_rows().then(|| rows(&working));
+            }
             notes.push(note);
             continue;
         }

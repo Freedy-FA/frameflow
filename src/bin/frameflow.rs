@@ -3,7 +3,7 @@ mod client;
 
 use std::path::PathBuf;
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use client::FrameflowClient;
 use serde_json::json;
@@ -43,6 +43,12 @@ enum Command {
     Study {
         #[arg(required = true, num_args = 1..=24)]
         references: Vec<String>,
+        /// Only measure timing locally. Never send reference samples.
+        #[arg(long, conflicts_with_all = ["model_consent","transcribe","listen"])]
+        local: bool,
+        /// Choose a measured timing source. Markers retain shot-relative offsets.
+        #[arg(long, requires = "local", value_parser = ["auto","timeline","visual","markers"])]
+        source: Option<String>,
         /// Authorize sending reference samples to the configured models.
         #[arg(long)]
         model_consent: bool,
@@ -56,10 +62,10 @@ enum Command {
         file: PathBuf,
         #[arg(required = true, num_args = 1..=24)]
         references: Vec<String>,
-        #[arg(long, default_value = "story", value_parser = ["story", "mood", "timing"])]
-        level: String,
-        #[arg(long, default_value = "vertical")]
-        aspect: Aspect,
+        #[arg(long, value_parser = ["story", "mood", "timing"])]
+        level: Option<String>,
+        #[arg(long)]
+        aspect: Option<Aspect>,
     },
     /// Create a storyboard from a local video skill and a fresh topic.
     PlanWithSkill {
@@ -173,6 +179,18 @@ enum Timeline {
         id: uuid::Uuid,
         revision: u64,
         prompt: String,
+        /// Time-limited edits keep speech groups together by default.
+        #[arg(long, default_value = "speech", value_parser = ["speech","lines"])]
+        unit: String,
+        /// Map a second, sentence-level UTF-8 SRT onto the display captions.
+        #[arg(long)]
+        script_srt: Option<PathBuf>,
+        /// Bind consecutive display lines, e.g. --group 1,2 --group 6,7.
+        #[arg(long = "group")]
+        groups: Vec<String>,
+        /// Require these one-based transcript lines and their groups.
+        #[arg(long, value_delimiter = ',')]
+        must_keep: Vec<usize>,
         /// Continue a proposal JSON from suggest or a compatible saved trial.
         #[arg(long)]
         prior: Option<PathBuf>,
@@ -317,6 +335,10 @@ impl Timeline {
                 id,
                 revision,
                 prompt,
+                unit,
+                script_srt,
+                groups,
+                must_keep,
                 prior,
                 clip,
                 playhead,
@@ -331,11 +353,18 @@ impl Timeline {
                 backing,
                 gap,
             } => {
+                let script_srt = if let Some(path) = script_srt {
+                    Some(tokio::fs::read_to_string(path).await?)
+                } else { None };
+                let atomic_groups = groups.iter().map(|g| g.split(',').map(|v| v.trim().parse::<usize>())
+                    .collect::<Result<Vec<_>,_>>()).collect::<Result<Vec<_>,_>>()
+                    .context("use consecutive line numbers, e.g. --group 1,2")?;
                 let p=if let Some(file)=prior {read_trial(file,id,revision).await?}else{json!({"ops":[],"rounds":[]})};
                 let mut result=client
                 .suggest_edit(
                     id,
                     json!({"revision":revision,"prompt":prompt,"prior":p["ops"],"clip":clip,"playhead":playhead,"ripple":ripple,
+                        "compact":{"unit":unit,"script_srt":script_srt,"atomic_groups":atomic_groups,"must_keep":must_keep},
                         "accents":{"index":backing,"gap":gap},
                         "broll":(!material.is_empty()).then(||json!({"sources":material.iter().map(|id|json!({"material":id})).collect::<Vec<_>>(),
                             "lines":line,"inset":inset,"fade":fade})),
@@ -488,13 +517,21 @@ async fn main() -> Result<()> {
         }
         Command::Study {
             references,
+            local,
+            source,
             model_consent,
             transcribe,
             listen,
         } => {
-            client
-                .study_videos(&references, model_consent, transcribe, listen)
-                .await?
+            if local {
+                client
+                    .measure_videos(&references, source.as_deref().unwrap_or("auto"))
+                    .await?
+            } else {
+                client
+                    .study_videos(&references, model_consent, transcribe, listen)
+                    .await?
+            }
         }
         Command::SaveSkill {
             file,
@@ -505,8 +542,16 @@ async fn main() -> Result<()> {
             let source = tokio::fs::read_to_string(file).await?;
             let data: serde_json::Value =
                 serde_json::from_str(source.trim_start_matches('\u{feff}'))?;
+            let level = level
+                .as_deref()
+                .or_else(|| data["level"].as_str())
+                .unwrap_or("story");
+            let aspect = aspect
+                .map(Aspect::as_str)
+                .or_else(|| data["aspect"].as_str())
+                .unwrap_or("vertical");
             client
-                .save_video_skill(&references, &data["rules"], &level, aspect.as_str())
+                .save_video_skill(&references, &data, level, aspect)
                 .await?
         }
         Command::PlanWithSkill {

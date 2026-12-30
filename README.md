@@ -38,7 +38,7 @@ Windows 也可以双击 `启动AI工作台.cmd`，使用独立的 `data/ai-studi
 
 - **只沿用剪法**　保留画幅、剪辑节奏、调色、转场、字幕样式和栏目专名。正文换成新素材，清空旧台词、配画、附加音轨、简介和话题。需要旧片头尾时先核对内容。「另存工程」仍用于完整复制同一期。
 - **只改相关台词**　在「文字稿」逐句校对专名。素材库点「选段 → 标记这段」保存原片入点、出点和动作说明。下期点「找镜头」试配，口播照常播放。没有合适画面时可标为待补拍。
-- **同一版交多种画幅**　导出时可加选方形、竖屏或横屏。每条成片可直接下载同版字幕、镜头表、核对单和工程 JSON，无需选择发布平台。
+- **同一版交多种画幅**　导出时可加选方形、竖屏或横屏。每条成片可直接下载同版字幕、镜头表、动作标记、音轨映射、核对单和工程 JSON，无需选择发布平台。
 
 固定栏目可以选好命名版本或成片，在「正文剪法」下方点「把这套剪法存为常用起点」。下次打开「做下一期」，直接选栏目名称即可。按句配画时可补入关键动作前后的原片，标记过长则先核对保留范围。多画幅全部完成后，可一次下载含 MP4、字幕和交接文件的 ZIP。
 
@@ -51,9 +51,11 @@ Windows 也可以双击 `启动AI工作台.cmd`，使用独立的 `data/ai-studi
 3. 在「文字稿」中导入 SRT 或用本机 Whisper 识别主轨。点「剪词」可选中口误，拖选波形并试听剪后衔接。勾选台词，点「按句组片」调序、重复或删减。也可以让剪辑助手执行 `按第3、1、2句组片；全片叠化；金色字幕`。先「即时对比」再应用。按 `Ctrl+Z` 可整组撤销。
 4. 给口播配画面时，点素材缩略图上的「＋」，在「文字稿」勾选台词后点「配画面」。可以按素材名匹配、按选择顺序排列或按标记卡点。逐句对比和替换，确认后再应用，原声和字幕继续播放。
 5. 在「叠加轨道」添加动态标题或录制旁白。选中配乐，点「检测并试排标记」逐个试听重音。也可让助手执行 `按标记生成章节` 或 `配乐避让`。
-6. 打开「版本」保留不同剪法，可对比、恢复或另存工程。切换「精确合成」核对转场、字幕和混音。导出生成独立 MP4 任务，也可下载混音 M4A、字幕 SRT 或工程 JSON。迁移时请同时保留本机数据目录中的素材。
+6. 打开「版本」保留不同剪法，可对比、恢复或另存工程。切换「精确合成」核对转场、字幕和混音。导出生成独立 MP4 任务，也可下载混音 M4A、字幕 SRT 或工程 JSON。换机剪辑可在成片卡下载「附源素材 ZIP」，再从时间线首页「重连交接 ZIP」。包内包括未剪入的部分和隐藏轨道，分享前请核对授权与隐私。
 
-「剪辑助手」可以在本机根据字幕试剪。试试 `压缩到30秒，必留「灯塔」`，再点「继续调整」，输入 `把「灯塔」这句放到开头`。可逐句试听、对比或退回上一轮。展开「保存试剪方案」，以后重开工程仍能继续。按时长选择整句后，请人工检查语意。详见[对话试剪和命令行示例](docs/TIMELINE.md#按台词和时长多轮试剪)。
+**整句剪辑，分行显示**　打开「文字稿 → 口播分组」，勾选相邻字幕点「一起剪」。想让一组一定出现，再选其中一行点「设为必留」。有整句版 SRT 时，可用「映射原稿 SRT」校准边界。分组会保留短行、组内停顿和逐词高亮。
+
+点「按组试剪」，输入 `压缩到30秒，必留「灯塔」`。先听首尾和剪口，再切到「完整播放」检查上下文。也可切换到「按字幕行剪」逐行取舍。「保存试剪方案」会保存本轮分组和必留项。详见[对话试剪和命令行示例](docs/TIMELINE.md#按台词和时长多轮试剪)。
 
 保存两套方案后，打开「剪辑助手 → 试剪方案」，选好 A、B，点「对比两套方案」。台词对照表会列出两版共有和各自独有的句子。点时间码定位，按 `A` 或 `B` 切换，再选一版继续试剪或另存工程。[查看对比规则](docs/TIMELINE.md#直接对比两套方案)
 
@@ -75,11 +77,15 @@ Windows 也可以双击 `启动AI工作台.cmd`，使用独立的 `data/ai-studi
 
 **以后再看复述**　复述页点「保存复述」，本机数据目录的 `studies/` 会保存逐片文字、声音观察、片名、任务编号、采样时间和当时的风格分析。「复述记录」可搜索、重开或删除，打开时不调用模型。查看原画面仍需要本机原片。删除记录不会删除原片、当前浏览器草稿或保存的 Skill。手动保存前，复述只存于当前浏览器草稿中。
 
-**本机提炼节奏**　拆镜后点「用本机分析创建 Skill」。本机会按镜头时长、画幅和音轨测量起草可编辑的建议，不判断画面内容和台词。多条参考片会提供「综合」和单片时长表。综合模式按各片镜头数和总长的中位数确定规模，在相同镜头进度取相对切点的中位数，并调整到逐镜限制内。单片超过限制时可使用适配结果。AI 复述后保存 Skill 时也可选时长来源。已明确选择「逐镜对齐首片」时优先保留首片。时长可用空格、逗号或斜线分隔。
+**本机提炼节奏**　从已有任务选择时间线成片，点「用本机分析创建 Skill」。可按「原工程分段」复用导出时的镜长，选「动作标记」一并保留镜号、镜内帧和标签，或在本机拆镜后选「画面切点」。外部视频需先拆镜。三种来源的数字含义不同，连续运镜里也可以有多个动作。草稿名称直接标出画幅、镜数和平均时长。
+
+编辑 Skill 时可按 `1 / 15 / 按下按钮` 的格式添加动作。按该 Skill 逐镜排片后，镜数和时长与所选版本一致时，点「时间线剪辑」会带入标记。标记文字会写入导出的 `SKILL.md`，分享前请核对。
+
+多条参考片会提供「综合」和单片时长表。综合模式按各片镜头数和总长的中位数确定规模，在相同镜头进度取相对切点的中位数，并调整到逐镜限制内。单片超过限制时可使用适配结果。AI 复述后保存 Skill 时也可选时长来源。已明确选择「逐镜对齐首片」时优先保留首片。时长可用空格、逗号或斜线分隔。
 
 **跨项目复用**　「Skill 库」支持新建、搜索、选用、编辑、删除及导入导出 `SKILL.md`，内置示例可另存。将文件带到另一台工作台，点「导入 SKILL.md」，核对所有字段后再保存。支持 Frameflow 导出格式的 UTF-8 文本，最大 64 KiB。工作台只读取可见的创作字段，不执行文件中的命令、不访问链接，导入后会新建一份独立的 Skill，不覆盖同名记录。工作台不会自动安装到其他应用。
 
-自定义内容保存在数据目录的 `skills.json`，包括开场、结构、画面、剪辑、口播、配乐建议、调色和可选的时长表。原片、转写、逐片复述和本次主题不作为 Skill 字段持久化，保存前请核对规则。
+自定义内容保存在数据目录的 `skills.json`，包括开场、结构、画面、剪辑、口播、配乐建议、调色、可选的时长表和动作标记。原片、转写、逐片复述和本次主题不作为 Skill 字段持久化，保存前请核对规则。
 
 选用已存 Skill 后不需再访问参考片。氛围或结构模式由模型重新设计镜头。选逐镜模式时，后端会强制应用时长表，合成时再次核对。原色保留素材的颜色，鲜明提高对比度与饱和度，柔和降低对比度与饱和度，黑白去除色彩。调色在本机 FFmpeg 合成阶段生效。成片记录保留当时的 Skill 版本和规则。
 
@@ -157,7 +163,10 @@ cargo run --bin frameflow -- health
 cargo run --bin frameflow -- list
 cargo run --bin frameflow -- import .\\input.mp4 --rights-confirmed --title "Video title"
 cargo run --bin frameflow -- analyze <task-id> --scene-threshold 0.24 --min-shot-seconds 0.45
-# After the reference tasks finish, review the rules in study.json before saving them.
+# Local draft from an exported timeline. Review timing and marker text before saving.
+cargo run --bin frameflow -- study <export-id> --local --source markers | Out-File -Encoding utf8 local.json
+cargo run --bin frameflow -- save-skill local.json <export-id>
+# Model-assisted study requires consent. Review the rules before saving them.
 cargo run --bin frameflow -- study <task-id> <another-id> --model-consent | Out-File -Encoding utf8 study.json
 cargo run --bin frameflow -- save-skill study.json <task-id> <another-id> --level story --aspect vertical
 cargo run --bin frameflow -- skills
@@ -173,7 +182,7 @@ When a task has a saved shot plan, review it before reanalyzing. Pass the exact 
 
 Configure an MCP client to start `cargo run --bin frameflow-mcp` with working directory set to this repository. It communicates over newline-delimited JSON-RPC on standard input and output. Set `FRAMEFLOW_URL` in the MCP server environment if Frameflow is listening at a different address. The server exposes `health`, `list_tasks`, `get_task`, `import_video`, `resolve_douyin`, `analyze_video`, `render_video`, and `prepare_publish_package` tools. Local file paths passed to `import_video` must be accessible to the MCP server process.
 
-Video skills are shared between the UI, CLI and MCP. The MCP tools `list_video_skills`, `study_videos`, `save_video_skill` and `plan_with_skill` use the local studio service. Both study and planning need explicit `model_consent`. Enable `transcribe` or `listen` only when sending audio to the configured models is authorized. Save the reviewed `rules` object with the same ordered `references` array. To use the AI launcher, set `$env:FRAMEFLOW_URL="http://127.0.0.1:8788"` before starting the client.
+Video skills are shared between the UI, CLI and MCP. Use `study --local` or MCP `measure_videos` for offline timing drafts. The source can be `auto` (prefer timeline), `timeline`, `visual` or `markers` (one exported cut). Use `save_video_skill` with the reviewed rules, aspect, level, timing, markers and original references. `list_video_skills` reads the library. Model-assisted `study_videos` and `plan_with_skill` require explicit `model_consent`. Enable `transcribe` or `listen` only when sending audio to the configured models is authorized. Save the reviewed `rules` object with the same ordered `references` array. To use the AI launcher, set `$env:FRAMEFLOW_URL="http://127.0.0.1:8788"` before starting the client.
 
 Both interfaces require explicit rights confirmation before importing or preparing a publishing package. The publish command creates local files for manual upload. It does not publish videos to a platform.
 
@@ -220,6 +229,7 @@ python tests/editor_cleanup.py target/debug/video-workbench.exe
 python tests/editor_smoke.py target/debug/video-workbench.exe
 python tests/editor_precision.py target/debug/video-workbench.exe
 python tests/editor_story.py target/debug/video-workbench.exe
+python tests/editor_groups.py target/debug/video-workbench.exe
 python tests/editor_motion.py target/debug/video-workbench.exe
 python tests/editor_cutaways.py target/debug/video-workbench.exe
 python tests/studio_smoke.py target/debug/video-workbench.exe
@@ -230,6 +240,7 @@ python tests/distribution_ui.py target/debug/video-workbench.exe
 python tests/editor_ui.py target/debug/video-workbench.exe
 python tests/editor_precision_ui.py target/debug/video-workbench.exe
 python tests/editor_story_ui.py target/debug/video-workbench.exe
+python tests/editor_groups_ui.py target/debug/video-workbench.exe
 python tests/editor_motion_ui.py target/debug/video-workbench.exe
 python tests/skill_local_ui.py target/debug/video-workbench.exe
 python tests/skill_rhythm_ui.py target/debug/video-workbench.exe

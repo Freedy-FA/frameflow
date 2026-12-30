@@ -1,10 +1,11 @@
-//! Local video skills contain editable direction and optional cut lengths only.
+//! Local video skills retain editorial rules and timing, never reference media.
+mod measured;
 use super::{Answer, AppState, Error, ai};
 use anyhow::{Context, Result, ensure};
 use axum::{
     Json, Router,
     extract::{Path, State},
-    routing::{get, put},
+    routing::{get, post, put},
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -14,6 +15,7 @@ use uuid::Uuid;
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
+        .route("/skills/measure", post(measured::measure))
         .route("/skills", get(list).post(create))
         .route("/skills/{id}", put(update).delete(remove))
         .route("/skills/{id}/markdown", get(export))
@@ -86,6 +88,14 @@ pub struct Selection {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Action {
+    pub shot: usize,
+    pub offset_frames: u32,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub(super) struct Skill {
     #[serde(flatten)]
     pub key: Selection,
@@ -93,6 +103,8 @@ pub(super) struct Skill {
     pub aspect: String,
     pub level: String,
     pub timing: Vec<f64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub markers: Vec<Action>,
     pub source_count: usize,
     // Built-in examples have no modification time.
     pub updated_at: Option<DateTime<Utc>>,
@@ -115,6 +127,33 @@ impl Skill {
         ensure!(
             (self.timing.is_empty() && self.level != "timing") || valid_timing(&self.timing),
             "逐镜模式要求 1–30 镜、每镜 0.25–30 秒、总长不超过 180 秒"
+        );
+        let mut prev = None;
+        ensure!(self.markers.len() <= 500, "一项 Skill 最多 500 个动作标记");
+        let mut boundaries = vec![0];
+        let mut end = 0.;
+        for &duration in &self.timing {
+            end += duration;
+            boundaries.push((end * 30.).round() as u32);
+        }
+        for m in &self.markers {
+            let key = (m.shot, m.offset_frames);
+            ensure!(
+                m.shot > 0
+                    && m.shot <= self.timing.len()
+                    && m.offset_frames < boundaries[m.shot] - boundaries[m.shot - 1]
+                    && prev.is_none_or(|p| p < key)
+                    && !m.text.trim().is_empty()
+                    && m.text.chars().count() <= 60
+                    && !m.text.chars().any(char::is_control),
+                "动作标记需按顺序位于对应镜内，不能重叠，标签限 1–60 字。请核对第 {} 镜的时长和偏移",
+                m.shot
+            );
+            prev = Some(key);
+        }
+        ensure!(
+            self.markers.is_empty() || self.markdown()?.len() <= 64 * 1024,
+            "动作标记与规则合计超过 SKILL.md 的 64 KiB 限制，请精简"
         );
         Ok(())
     }
@@ -169,6 +208,15 @@ impl Skill {
                 .collect::<Vec<_>>()
                 .join(" / ");
             text.push_str(&format!("\n## 逐镜模式时长（秒）\n\n{times}\n"));
+        }
+        if !self.markers.is_empty() {
+            text.push_str("\n## 动作标记（镜号 / 镜内帧 / 标签，30 fps）\n\n");
+            for m in &self.markers {
+                text.push_str(&format!(
+                    "> {} / {} / {}\n",
+                    m.shot, m.offset_frames, m.text
+                ));
+            }
         }
         Ok(text)
     }
@@ -259,6 +307,7 @@ struct Input {
     skill: Option<Selection>,
     // None inherits the original rhythm. An empty list intentionally removes it.
     timing: Option<Vec<f64>>,
+    markers: Option<Vec<Action>>,
 }
 
 async fn create(State(s): State<AppState>, Json(input): Json<Input>) -> Answer<Skill> {
@@ -269,6 +318,9 @@ async fn create(State(s): State<AppState>, Json(input): Json<Input>) -> Answer<S
             .as_ref()
             .context("请指定参考片或手动设置时长表")?;
         (Vec::new(), 0)
+    } else if input.timing.is_some() && input.skill.is_none() {
+        let refs = measured::references(&s, &input.references).await?;
+        (Vec::new(), refs.len())
     } else {
         let (_, times, count) = source(&s, &input.references, input.skill.as_ref()).await?;
         (times, count)
@@ -282,6 +334,7 @@ async fn create(State(s): State<AppState>, Json(input): Json<Input>) -> Answer<S
         aspect: input.aspect,
         level: input.level,
         timing: input.timing.unwrap_or(timing),
+        markers: input.markers.unwrap_or_default(),
         source_count,
         updated_at: Some(Utc::now()),
     };
@@ -299,6 +352,7 @@ struct Edit {
     aspect: String,
     level: String,
     timing: Option<Vec<f64>>,
+    markers: Option<Vec<Action>>,
 }
 async fn update(
     State(s): State<AppState>,
@@ -320,6 +374,9 @@ async fn update(
     item.level = e.level;
     if let Some(times) = e.timing {
         item.timing = times;
+    }
+    if let Some(markers) = e.markers {
+        item.markers = markers;
     }
     item.key.revision += 1;
     item.updated_at = Some(Utc::now());

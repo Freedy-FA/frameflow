@@ -30,6 +30,8 @@ pub enum Seed {
         original_audio: bool,
         music: Option<Uuid>,
         #[serde(default)]
+        markers: Vec<super::super::skills::Action>,
+        #[serde(default)]
         look: Look,
     },
     Import {
@@ -61,6 +63,7 @@ impl Seed {
                 subtitles,
                 original_audio,
                 music,
+                markers,
                 look,
             } => {
                 plan.validate()?;
@@ -83,6 +86,13 @@ impl Seed {
                     }
                     t.clips.push(c);
                 }
+                for m in markers {
+                    let n = idx(m.shot, t.clips.len())?;
+                    t.clips[n].markers.push(Marker {
+                        at: m.offset_frames,
+                        text: m.text,
+                    });
+                }
                 if let Some(id) = music {
                     t.layers.push(Layer {
                         animation: None,
@@ -94,6 +104,7 @@ impl Seed {
                             media: Media::Music(id),
                             in_frame: 0,
                             volume: 35,
+                            audio_role: "配乐".into(),
                             repeat: true,
                             fade: 0,
                             fade_out: None,

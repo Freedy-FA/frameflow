@@ -11,7 +11,7 @@ pub(crate) async fn write(
     task: &VideoTask,
 ) -> Result<Vec<String>> {
     let mut names = Vec::new();
-    for (name, contents) in files(snap, Some(task))? {
+    for (name, contents) in files(snap, Some(task), false)? {
         fs::write(dir.join(name), contents).await?;
         names.push(name.to_owned());
     }
@@ -34,14 +34,14 @@ pub(super) async fn download(
         .as_ref()
         .filter(|_| task.file_path.is_some())
         .context("这条任务没有已导出的时间线成片")?;
-    let (filename, bytes) = files(snap, None)?
+    let (filename, bytes) = files(snap, None, false)?
         .into_iter()
         .find(|(file, _)| *file == name)
         .context("此版本没有该交接文件")?;
     let mime = match filename {
         "project.json" => "application/json",
         "subtitles.srt" => "application/x-subrip; charset=utf-8",
-        "shots.tsv" => "text/tab-separated-values; charset=utf-8",
+        "shots.tsv" | "markers.tsv" | "audio.tsv" => "text/tab-separated-values; charset=utf-8",
         _ => "text/plain; charset=utf-8",
     };
     Ok((
@@ -61,6 +61,8 @@ pub(super) async fn download(
 #[serde(deny_unknown_fields)]
 pub(super) struct Selection {
     tasks: Vec<Uuid>,
+    #[serde(default)]
+    include_sources: bool,
 }
 
 type Sidecars = Vec<(&'static str, Vec<u8>)>;
@@ -70,11 +72,20 @@ struct Cut {
     movie: std::fs::File,
     size: u64,
     sidecars: Sidecars,
+    sources: Vec<portable::Original>,
 }
 
 // Check and open every original before sending the first byte. A later
 // transcode or change to a task's caption must not enter this archive.
-async fn select(s: &AppState, tasks: Vec<Uuid>) -> Result<Vec<Cut>> {
+async fn select(s: &AppState, ed: &Editor, selection: Selection) -> Result<Vec<Cut>> {
+    let Selection {
+        tasks,
+        include_sources,
+    } = selection;
+    ensure!(
+        !include_sources || tasks.len() == 1,
+        "附源素材时请单独选择一个画幅"
+    );
     ensure!((1..=3).contains(&tasks.len()), "请选择同一版的 1–3 条成片");
     let mut cuts = Vec::new();
     let mut origin = None;
@@ -105,11 +116,17 @@ async fn select(s: &AppState, tasks: Vec<Uuid>) -> Result<Vec<Cut>> {
             .context("原始成片已移走，请重新导出")?;
         let meta = movie.metadata().await?;
         ensure!(meta.is_file() && meta.len() > 0, "原始成片无效，请重新导出");
+        let sources = if include_sources {
+            portable::originals(s, ed, &snap.timeline).await?
+        } else {
+            Vec::new()
+        };
         cuts.push(Cut {
+            sources,
             aspect: aspect.clone(),
             movie: movie.into_std().await,
             size: meta.len(),
-            sidecars: files(&snap, None)?,
+            sidecars: files(&snap, None, include_sources)?,
         });
     }
     Ok(cuts)
@@ -143,6 +160,16 @@ fn archive(output: impl IoWrite, cuts: Vec<Cut>) -> Result<()> {
             io::copy(&mut cut.movie, &mut zip)? == cut.size,
             "原始成片发生变化"
         );
+        for mut src in cut.sources {
+            zip.start_file(
+                src.name,
+                options.large_file(src.size >= u64::from(u32::MAX)),
+            )?;
+            ensure!(
+                io::copy(&mut src.file, &mut zip)? == src.size,
+                "源素材发生变化"
+            );
+        }
         for (name, contents) in cut.sidecars {
             zip.start_file(format!("{dir}/{name}"), options)?;
             zip.write_all(&contents)?;
@@ -154,9 +181,10 @@ fn archive(output: impl IoWrite, cuts: Vec<Cut>) -> Result<()> {
 
 pub(super) async fn bundle(
     State(s): State<AppState>,
+    Extension(ed): Extension<Editor>,
     Json(selection): Json<Selection>,
 ) -> Result<Response, Error> {
-    let cuts = select(&s, selection.tasks).await?;
+    let cuts = select(&s, &ed, selection).await?;
     let (tx, rx) = mpsc::channel(4);
     tokio::task::spawn_blocking(move || {
         if let Err(e) = archive(Chunks(tx.clone()), cuts) {
@@ -179,7 +207,24 @@ pub(super) async fn bundle(
         .into_response())
 }
 
-fn files(snap: &Snapshot, package: Option<&VideoTask>) -> Result<Sidecars> {
+fn short(media: Media) -> String {
+    let (kind, id) = match media {
+        Media::Music(id) => ("A", id),
+        Media::Task(id) => ("T", id),
+        Media::Material(id) => ("M", id),
+    };
+    format!("{kind}-{}", &id.simple().to_string()[..8])
+}
+
+fn role<'a>(custom: &'a str, default: &'a str) -> &'a str {
+    if custom.trim().is_empty() {
+        default
+    } else {
+        custom.trim()
+    }
+}
+
+fn files(snap: &Snapshot, package: Option<&VideoTask>, portable: bool) -> Result<Sidecars> {
     let t = &snap.timeline;
     t.validate()?;
     let name = |media| {
@@ -192,12 +237,51 @@ fn files(snap: &Snapshot, package: Option<&VideoTask>) -> Result<Sidecars> {
     let mut shots = String::from(
         "\u{feff}轨道\t序号\t起帧\t结束帧(不含)\t起始时间\t结束时间\t素材\t原片入点(帧)\t原片出点(帧)\t声音或说明\r\n",
     );
+    let mut markers = String::from("\u{feff}镜号\t绝对帧\t时间码\t标签\t镜内帧\r\n");
+    let mut sounds = String::from(
+        "\u{feff}轨道\t序号\t角色\t素材短 ID\t时间线起帧\t结束帧(不含)\t源入帧\t源跨度(帧)\t速度(%)\t音量(%)\t循环\t素材\r\n",
+    );
     let mut start = 0;
     for (i, c) in t.clips.iter().enumerate() {
         let end = start + c.frames;
+        for m in &c.markers {
+            let at = start + m.at;
+            writeln!(
+                markers,
+                "{}\t{at}\t{}\t{}\t{}\r",
+                i + 1,
+                srt_time(at),
+                cell(&m.text),
+                m.at
+            )?;
+        }
         let (audio, offset) = c.audio();
         let sound = if c.volume > 0 && snap.assets.iter().any(|a| a.media == audio && a.has_audio) {
-            format!("{} @ {} 帧 · {}%", name(audio), offset, c.volume)
+            let label = role(
+                &c.audio_role,
+                if c.mix.is_some() {
+                    "绑定音轨"
+                } else {
+                    "原声"
+                },
+            );
+            let id = short(audio);
+            writeln!(
+                sounds,
+                "主轨\t{}\t{}\t{id}\t{start}\t{end}\t{offset}\t{}\t{}\t{}\t否\t{}\r",
+                i + 1,
+                cell(label),
+                c.source_span(c.frames),
+                c.speed,
+                c.volume,
+                cell(name(audio))
+            )?;
+            format!(
+                "{label} · {id} · {} @ {} 帧 · {}%",
+                name(audio),
+                offset,
+                c.volume
+            )
         } else {
             "静音".into()
         };
@@ -219,6 +303,7 @@ fn files(snap: &Snapshot, package: Option<&VideoTask>) -> Result<Sidecars> {
             continue;
         }
         let end = (l.start + l.frames).min(t.total());
+        let detail;
         let (track, media, offset, text) = match &l.content {
             Content::Overlay {
                 media, in_frame, ..
@@ -227,13 +312,39 @@ fn files(snap: &Snapshot, package: Option<&VideoTask>) -> Result<Sidecars> {
                 media,
                 in_frame,
                 repeat,
+                audio_role,
+                voice,
+                duck,
+                volume,
                 ..
-            } => (
-                "声音",
-                name(*media),
-                *in_frame,
-                if *repeat { "循环" } else { "" },
-            ),
+            } => {
+                let label = role(
+                    audio_role,
+                    if *voice {
+                        "旁白"
+                    } else if *duck || *repeat {
+                        "配乐"
+                    } else {
+                        "附加音轨"
+                    },
+                );
+                let id = short(*media);
+                writeln!(
+                    sounds,
+                    "声音\t{}\t{}\t{id}\t{}\t{end}\t{in_frame}\t{}\t100\t{volume}\t{}\t{}\r",
+                    i + 1,
+                    cell(label),
+                    l.start,
+                    end - l.start,
+                    if *repeat { "是" } else { "否" },
+                    cell(name(*media))
+                )?;
+                detail = format!(
+                    "{label} · {id} · {volume}%{}",
+                    if *repeat { " · 循环" } else { "" }
+                );
+                ("声音", name(*media), *in_frame, detail.as_str())
+            }
             Content::Text { text, .. } => ("标题", "", 0, text.as_str()),
         };
         writeln!(
@@ -284,10 +395,17 @@ fn files(snap: &Snapshot, package: Option<&VideoTask>) -> Result<Sidecars> {
             }
         }
     }
-    checks.push_str("\n请回看成片，核对字幕、口播、证据画面、封面与素材授权。\nsubtitles.srt 只含主轨台词，包含被设为隐藏的字幕。\nshots.tsv 使用 30 fps，结束帧不计入。素材栏给出名称，精确引用、循环、变速、调色和动效见工程。\nproject.json 需同一工作台资料库才能继续剪辑，未打包原始素材。\n");
+    checks.push_str("\n请回看成片，核对字幕、口播、证据画面、封面与素材授权。\nsubtitles.srt 只含主轨台词，包含被设为隐藏的字幕。\nmarkers.tsv 列出动作标记的绝对帧和镜内帧。audio.tsv 列出主轨和已启用附加声音的角色、素材短 ID、剪后位置和源入点。短 ID 前缀 A 为音频，T 为任务，M 为素材。\nshots.tsv 使用 30 fps，结束帧不计入。素材栏给出名称，精确引用、循环、变速、调色和动效见工程。\n");
+    checks.push_str(if portable {
+        "本包包含完整源素材。换机时在时间线首页点「重连交接 ZIP」，导入完整 ZIP 新建工程。请核对素材授权后再分享。\n"
+    } else {
+        "project.json 需同一工作台资料库才能继续剪辑，未打包原始素材。\n"
+    });
     let mut files = vec![
         ("project.json", serde_json::to_vec_pretty(snap)?),
         ("shots.tsv", shots.into_bytes()),
+        ("markers.tsv", markers.into_bytes()),
+        ("audio.tsv", sounds.into_bytes()),
         ("review.txt", checks.into_bytes()),
     ];
     if !t.transcript().is_empty() {

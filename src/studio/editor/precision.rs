@@ -306,23 +306,44 @@ impl Timeline {
 
     // Each number refers to the original transcript, even when repeated.
     // A handle may include silence but never words from a neighbouring line.
-    pub(super) fn assemble(&mut self, lines: &[usize], padding: u32, ripple: bool) -> Result<()> {
+    pub(super) fn assemble(
+        &mut self,
+        lines: &[usize],
+        padding: u32,
+        ripple: bool,
+        speech: Option<&super::grouping::SpeechCut>,
+    ) -> Result<()> {
         ensure!((1..=1500).contains(&lines.len()), "请选择 1–1500 句");
         ensure!(padding <= 60, "每侧留白最多 60 帧");
         let rows = self.transcript();
         let total = self.total();
         let mut runs: Vec<Interval> = vec![];
-        for &line in lines {
-            let i = idx(line, rows.len()).with_context(|| format!("找不到第 {line} 句"))?;
-            let row = &rows[i];
-            let start =
-                row.start
-                    .saturating_sub(padding)
-                    .max(if i == 0 { 0 } else { rows[i - 1].end });
-            let end = (row.end + padding).min(rows.get(i + 1).map_or(total, |r| r.start));
+        let intervals = if let Some(cut) = speech {
+            ensure!(padding == 0, "按时长剪口播时不支持额外留白");
+            cut.intervals(&rows, lines)?
+                .into_iter()
+                .map(|r| (r, r.start))
+                .collect()
+        } else {
+            lines
+                .iter()
+                .map(|&line| {
+                    let i = idx(line, rows.len()).with_context(|| format!("找不到第 {line} 句"))?;
+                    let row = &rows[i];
+                    let start = row.start.saturating_sub(padding).max(if i == 0 {
+                        0
+                    } else {
+                        rows[i - 1].end
+                    });
+                    let end = (row.end + padding).min(rows.get(i + 1).map_or(total, |r| r.start));
+                    Ok((Interval { start, end }, row.start))
+                })
+                .collect::<Result<Vec<_>>>()?
+        };
+        for (Interval { start, end }, speech_start) in intervals {
             // Join touching handles only if the *speech* is in forward order.
             if let Some(last) = runs.last_mut()
-                && last.end <= row.start
+                && last.end <= speech_start
                 && last.end >= start
             {
                 last.end = end;

@@ -55,7 +55,7 @@ fn median(mut values: Vec<f64>) -> f64 {
 // Align the same fraction of the shot sequence in every source, interpolating
 // inside a shot if the counts differ. Each reference gets one vote, regardless
 // of runtime. Medians keep one unusually long reference from dominating.
-fn combine(sources: &[Vec<f64>], target: Option<usize>) -> Result<Vec<f64>> {
+pub(super) fn combine(sources: &[Vec<f64>], target: Option<usize>) -> Result<Vec<f64>> {
     ensure!(!sources.is_empty(), "请选择已拆镜的参考片");
     let mut curves = Vec::new();
     let mut totals = Vec::new();

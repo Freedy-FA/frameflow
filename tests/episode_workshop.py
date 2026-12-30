@@ -234,7 +234,7 @@ def exercise(page, c, base, kit, root, old, reference, key):
     bundle=root/"checks"/f"{key}-handoff.zip"
     event.value.save_as(bundle)
     with zipfile.ZipFile(bundle) as z:
-        assert len(z.namelist())==10 and z.testzip() is None
+        assert len(z.namelist())==14 and z.testzip() is None
         for task in tasks:
             render=c.get(base+"/api/tasks/"+task).json()
             folder=render["edit"]["timeline"]["aspect"]+"/"

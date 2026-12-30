@@ -7,10 +7,12 @@ mod cleanup;
 mod dialogue;
 mod episode;
 mod excerpts;
+mod grouping;
 pub(crate) mod handoff;
 mod media;
 mod motion;
 mod phrase;
+mod portable;
 mod precision;
 mod render;
 mod seed;
@@ -87,6 +89,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/timeline-source/scenes", post(scenes))
         .route("/timelines/{id}", get(open).post(commit))
         .route("/timelines/{id}/suggest", post(suggest))
+        .route("/timelines/{id}/speech-groups", post(speech_groups))
         .route("/timelines/{id}/transcribe", post(transcribe))
         .route("/timelines/{id}/phrase", post(phrase::inspect))
         .route("/timelines/{id}/cleanup", post(cleanup::inspect))
@@ -101,6 +104,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/edits/{id}", get(progress).post(cancel))
         .route("/edits/{id}/handoff/{name}", get(handoff::download))
         .route("/edits/handoff.zip", post(handoff::bundle))
+        .route("/edits/relink", post(portable::restore))
         .layer(Extension(Editor {
             cache: Cache::default(),
             writes: Default::default(),
@@ -237,10 +241,11 @@ fn view(p: &Project, c: &Catalog) -> Value {
         "frames":v.timeline.total(), "count":v.timeline.clips.len(), "aspect":v.timeline.aspect,
         "current":v.timeline == p.timeline,
     })).collect::<Vec<_>>();
+    let transcript = p.timeline.transcript();
     json!({"id":p.id,"revision":p.revision,"updated_at":p.updated_at,"timeline":p.timeline,
         "versions":versions,"based_on":p.based_on,
         "frames":p.timeline.total(),"fps":FPS,"assets":media::assets(c),"undo":p.undo.len(),"redo":p.redo.len(),
-        "transcript":p.timeline.transcript()})
+        "transcript":transcript,"speech_groups":grouping::suggested(&transcript)})
 }
 async fn list(State(s): State<AppState>) -> Answer {
     let dir = s.config.data_dir.join("timelines");
@@ -363,17 +368,37 @@ async fn commit(
     Ok(Json(view(&p, &c)))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Script {
+    revision: u64,
+    script_srt: String,
+}
+
+async fn speech_groups(
+    State(s): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(r): Json<Script>,
+) -> Answer {
+    let p = load(&s, id, Some(r.revision)).await?;
+    Ok(Json(
+        json!({"groups":grouping::script(&p.timeline, &r.script_srt)?}),
+    ))
+}
+
 async fn suggest(
     State(s): State<AppState>,
     Extension(ed): Extension<Editor>,
     Path(id): Path<Uuid>,
-    Json(r): Json<assistant::Request>,
+    Json(mut r): Json<assistant::Request>,
 ) -> Answer {
     let p = load(&s, id, Some(r.revision)).await?;
-    let draft = if r.prior.is_empty() {
-        None
+    let draft = if let Some(last) = r.prior.last() {
+        let next = p.timeline.apply(&r.prior)?;
+        r.compact.continue_from(last);
+        Some(next)
     } else {
-        Some(p.timeline.apply(&r.prior)?)
+        None
     };
     let working = draft.as_ref().unwrap_or(&p.timeline);
     let mut c = ed.cache.catalog(&s, working).await?;

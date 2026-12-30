@@ -214,14 +214,21 @@ async fn get_package_asset(
     } else if manifest.edit_files.contains(&asset)
         && matches!(
             asset.as_str(),
-            "shots.tsv" | "subtitles.srt" | "review.txt" | "project.json"
+            "shots.tsv"
+                | "markers.tsv"
+                | "audio.tsv"
+                | "subtitles.srt"
+                | "review.txt"
+                | "project.json"
         )
     {
         (
             asset.as_str(),
             match asset.as_str() {
                 "project.json" => "application/json; charset=utf-8",
-                "shots.tsv" => "text/tab-separated-values; charset=utf-8",
+                "shots.tsv" | "markers.tsv" | "audio.tsv" => {
+                    "text/tab-separated-values; charset=utf-8"
+                }
                 _ => "text/plain; charset=utf-8",
             },
         )

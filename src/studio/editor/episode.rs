@@ -172,6 +172,7 @@ fn bookend(c: &Clip, kind: Bookend, audio: bool) -> Clip {
     clean.cues.clear();
     clean.markers.clear();
     clean.mix = None;
+    clean.audio_role.clear();
     clean.volume = if audio { 100 } else { 0 };
     clean
 }
@@ -405,6 +406,9 @@ async fn prepare(s: &AppState, ed: &Editor, r: &Episode) -> Result<(Project, Val
             source: v.media,
             in_frame: 0,
         });
+    if voice.is_some() {
+        body.audio_role = "口播".into();
+    }
     let has_voice = body.mix.is_some();
     if !has_voice {
         body.volume = 0;

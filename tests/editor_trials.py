@@ -42,8 +42,20 @@ def exercise(root, exe):
 
         prompt = "压缩到2秒，必留「灯塔」"
         first = run("suggest", pid, str(rev), prompt, "--ripple")
-        assert first["ops"] == [dict(op="assemble", lines=[1,3], padding=0, ripple=True)]
+        op = dict(op="assemble", lines=[1,3], padding=0, ripple=True,
+                  speech=dict(unit="speech",groups=[[1],[2],[3]],must_keep=[3],max_frames=60))
+        assert first["ops"] == [op]
+        for lines in ([1,2], [1,2,3]):
+            rejected = c.post(url, json=dict(revision=rev, ops=[dict(op, lines=lines)], dry_run=True))
+            assert rejected.status_code == 400 and ("必留" if len(lines)==2 else "30 帧") in rejected.json()["error"]
+        # Legacy hand-authored assembly and older trials have no budget metadata.
+        old = {k:v for k,v in op.items() if k!="speech"}
+        assert c.post(url, json=dict(revision=rev,ops=[old],dry_run=True)).json()["frames"]==60
         assert first["after"] == 60 and first["rounds"] == [dict(end=1,prompt=prompt)]
+        grouped=mcp("suggest_edit",revision=rev,prompt=prompt,ripple=True,
+                    compact=dict(groups=[[1,2],[3]],must_keep=[3]))
+        assert grouped["ops"][0]["lines"]==[3]
+        assert grouped["ops"][0]["speech"]["groups"]==[[1,2],[3]]
         file.write_text(json.dumps(first), encoding="utf-8-sig")
         move = "把提到“灯塔”的那句放到开头"
         second = run("suggest", pid, str(rev), move, "--prior", file, "--ripple")
