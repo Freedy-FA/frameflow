@@ -419,6 +419,12 @@ pub enum Op {
         #[serde(default)]
         ripple: bool,
     },
+    MoveLine {
+        line: usize,
+        to_end: bool,
+        #[serde(default)]
+        ripple: bool,
+    },
     CutRange {
         start: u32,
         end: u32,
@@ -650,12 +656,21 @@ impl Timeline {
     }
 
     pub fn apply(&self, ops: &[Op]) -> Result<Self> {
+        self.apply_observed(ops, |_, _| {})
+    }
+
+    pub(super) fn apply_observed(
+        &self,
+        ops: &[Op],
+        mut observe: impl FnMut(&Op, &Self),
+    ) -> Result<Self> {
         ensure!((1..=120).contains(&ops.len()), "每次请提交 1–120 项编辑");
         let mut t = self.clone();
         for (i, op) in ops.iter().enumerate() {
             t.change(op)
                 .and_then(|_| t.validate())
                 .with_context(|| format!("操作 {}", i + 1))?;
+            observe(op, &t);
         }
         ensure!(&t != self, "时间线没有变化");
         Ok(t)
@@ -697,6 +712,11 @@ impl Timeline {
                 padding,
                 ripple,
             } => self.assemble(lines, *padding, *ripple)?,
+            Op::MoveLine {
+                line,
+                to_end,
+                ripple,
+            } => self.move_line(*line, *to_end, *ripple)?,
             Op::CutRange { start, end } => self.excise(
                 &[Interval {
                     start: *start,

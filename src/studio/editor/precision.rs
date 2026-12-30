@@ -232,7 +232,7 @@ impl Layer {
 
 // Map each retained source interval to its start in the new timeline.
 // Include the unused tail so a layer beyond the main track remains editable.
-fn retained(ranges: &[Interval], total: u32) -> Result<Vec<(Interval, u32)>> {
+pub(super) fn retained(ranges: &[Interval], total: u32) -> Result<Vec<(Interval, u32)>> {
     ensure!(
         (1..=1500).contains(&ranges.len()),
         "请选择 1–1500 个剪除区间"
@@ -278,6 +278,30 @@ impl Timeline {
     }
     pub(super) fn excise(&mut self, ranges: &[Interval], ripple: bool) -> Result<()> {
         self.remap(&retained(ranges, self.total())?, ripple, false)
+    }
+
+    // Rotate a sentence and the picture before/after it. Unlike assembly,
+    // preserve every frame, including pauses, silent shots and layer tails.
+    pub(super) fn move_line(&mut self, line: usize, to_end: bool, ripple: bool) -> Result<()> {
+        let rows = self.transcript();
+        let row = &rows[idx(line, rows.len()).context("找不到指定台词")?];
+        let (a, b, total) = (row.start, row.end, self.total());
+        let spans = if to_end {
+            ensure!(b < total, "这句已在片尾");
+            [(0, a), (b, total), (a, b)]
+        } else {
+            ensure!(a > 0, "这句已在片头");
+            [(a, b), (0, a), (b, total)]
+        };
+        let mut dest = 0;
+        let mut keep = Vec::new();
+        for (start, end) in spans.into_iter().chain([(total, LIMIT)]) {
+            if start < end {
+                keep.push((Interval { start, end }, dest));
+                dest += end - start;
+            }
+        }
+        self.remap(&keep, ripple, true)
     }
 
     // Each number refers to the original transcript, even when repeated.

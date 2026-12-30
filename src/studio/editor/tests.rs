@@ -438,6 +438,75 @@ fn timed() -> Timeline {
 }
 
 #[test]
+fn dialogue_budget_accepts_an_exact_decimal_frame_boundary() {
+    let mut t = sample();
+    t.clips[0].frames = 123;
+    t.clips[0].caption = "灯塔".into();
+    t.clips.push(Clip::new(Media::Task(Uuid::new_v4()), 30));
+    let command = |s| dialogue::instruction(&t, s, false);
+    let (cut, _) = command("压缩到4.1秒，必留「灯塔」").unwrap().unwrap();
+    assert_eq!(t.apply(&[cut]).unwrap().total(), 123);
+    assert!(command("压缩到4.099秒，必留「灯塔」").is_err());
+}
+
+#[test]
+fn dialogue_moves_preserve_gaps_and_cross_camera_dialogue() {
+    let mut t = timed();
+    t.clips[0].markers.push(Marker {
+        at: 52,
+        text: "景别".into(),
+    });
+    t=t.apply(&[op(json!({"op":"layer","item":{"start":46,"frames":12,"content":{"kind":"text","text":"题","size":55,"x":50,"y":50}}})),
+        op(json!({"op":"layer","item":{"locked":true,"start":46,"frames":12,"content":{"kind":"text","text":"角标","size":55,"x":50,"y":50}}}))]).unwrap();
+    let read = |phrase| dialogue::instruction(&t, phrase, true).unwrap().unwrap().0;
+    let moved = t.apply(&[read("把提到「跨镜头」的那句放到开头")]).unwrap();
+    assert_eq!(moved.total(), 120);
+    assert_eq!(moved.clips[0].markers[0].at, 7);
+    assert_eq!(moved.layers[0].start, 1);
+    assert_eq!(moved.layers[1].start, 46);
+    assert_eq!(
+        moved
+            .transcript()
+            .iter()
+            .map(|l| (l.start, l.end))
+            .collect::<Vec<_>>(),
+        [(0, 30), (33, 60), (90, 120)]
+    );
+    let moved = t.apply(&[read("把第2句移到结尾")]).unwrap();
+    assert_eq!(moved.transcript().last().unwrap().start, 90);
+    assert_eq!(moved.total(), 120);
+    assert_eq!(
+        t.apply(&[read("只保留包含“晨风”的句子")]).unwrap().total(),
+        27
+    );
+    assert_eq!(
+        t.apply(&[read("剪掉提到「暮色」的句子")]).unwrap().total(),
+        90
+    );
+    for phrase in [
+        "把第0句放到开头",
+        "把「没有」这句放到片尾",
+        "剪掉包含「」的句子",
+        "压缩到1秒，必留「晨风」、「暮色」",
+        "压缩到4秒",
+        "压缩到2秒，必留「无」",
+    ] {
+        assert!(dialogue::instruction(&t, phrase, true).is_err(), "{phrase}");
+    }
+    let short = t.apply(&[read("压缩到2秒，必留「暮色」")]).unwrap();
+    assert_eq!(short.total(), 60);
+    assert_eq!(short.transcript()[1].text, "暮色");
+    let duplicates = t
+        .apply(&[Op::Assemble {
+            lines: vec![1, 2, 1],
+            padding: 0,
+            ripple: false,
+        }])
+        .unwrap();
+    assert!(dialogue::instruction(&duplicates, "把「晨风」放到片头", true).is_err());
+}
+
+#[test]
 fn duplicate_dialogue_can_be_addressed_independently() {
     let t = sample()
         .apply(&[

@@ -168,6 +168,31 @@ impl FrameflowClient {
             .await
     }
 
+    pub async fn trials(&self, id: uuid::Uuid, trial: Option<uuid::Uuid>) -> Result<Value> {
+        let mut path = format!("/api/studio/timelines/{id}/trials");
+        if let Some(trial) = trial {
+            path.push_str(&format!("/{trial}"));
+        }
+        self.studio_get(&path).await
+    }
+
+    pub async fn compare_trials(
+        &self,
+        id: uuid::Uuid,
+        a: uuid::Uuid,
+        b: uuid::Uuid,
+    ) -> Result<Value> {
+        self.studio_get(&format!(
+            "/api/studio/timelines/{id}/trials/{a}/compare/{b}"
+        ))
+        .await
+    }
+
+    pub async fn save_trial(&self, id: uuid::Uuid, request: Value) -> Result<Value> {
+        self.studio_post(&format!("/api/studio/timelines/{id}/trials"), request)
+            .await
+    }
+
     pub async fn inspect_cleanup(&self, id: uuid::Uuid, request: Value) -> Result<Value> {
         self.studio_post(&format!("/api/studio/timelines/{id}/cleanup"), request)
             .await

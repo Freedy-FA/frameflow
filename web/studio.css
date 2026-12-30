@@ -19,6 +19,14 @@
 .ep-files{grid-template-columns:repeat(3,minmax(0,1fr))}
 #ep-form section{display:grid;gap:12px;border-top:1px solid var(--border);padding:16px 0}
 #ep-form .st-check{margin:4px 0}
+#ep-starts{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:end}
+#ep-starts button{min-height:39px}
+#ep-start-info{grid-column:1/-1;overflow-wrap:anywhere}
+#ep-start-info:empty{display:none}
+#ep-save-start{font-size:13px;padding:8px 12px;background:#edf3e4;border-radius:9px}
+#ep-save-start summary{color:var(--forest);font-weight:600;cursor:pointer}
+#ep-save-start .st-row{margin-top:7px}
+#ep-save-start #ep-start-name{flex:1;min-width:95px;margin:0}
 #ep-form :is(input[type=file],select){text-overflow:ellipsis;max-width:100%;min-width:0}
 #ep-form input[type=file]{padding:9px 5px;font-size:12px}
 #ep-form input::file-selector-button{border:0;border-radius:5px;padding:5px;background:#e9eee3;cursor:pointer}

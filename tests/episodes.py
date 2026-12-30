@@ -1,10 +1,12 @@
 """Exercise independent episode cuts, actual media, durable drafts and frozen handoff."""
 import json
+from io import BytesIO
 from pathlib import Path
 import sys
 import tempfile
 import time
 import uuid
+import zipfile
 
 from editor_smoke import server, fixtures, check, ff, color_at
 from editor_precision import amplitude, audio, prepare, shot_fixture
@@ -61,6 +63,19 @@ def run(root, c, base):
     assert outlines["current"]["aspect"] == "landscape" and outlines["versions"][0]["cut"]["aspect"] == "square"
     episodes = prefix+"episodes"
     origin = dict(id=old["id"], revision=3, version=1)
+    starts=prefix+"episode-starts"
+    setup=dict(name="周更栏目",source=origin,aspect="vertical",pacing="sentences",
+               intro=1,outro=1,reset_style=False,reset_terms=True,guide_overlays=True)
+    assert c.get(starts).json()==[]
+    for overrides,code in [({"source":dict(id=old["id"],revision=3)},400),
+                           ({"source":dict(origin,revision=2)},409),
+                           ({"intro":5},400),({"name":" "},400),({"aspect":"wrong"},400),
+                           ({"bookend_audio":True},422),({"video":video},422)]:
+        assert c.post(starts,json=dict(setup,**overrides)).status_code==code
+    preset=post(c,starts,**setup)[0]
+    assert preset["setup"]==setup
+    post(c,starts,400,**setup)
+    assert c.get(starts).json()==[preset] and c.get(before).json()==old
     create = dict(source=origin, title="第二期", video=video, srt=SCRIPT, intro=1, outro=1)
     count = len(c.get(prefix+"timelines").json())
     check_info = post(c, episodes, dry_run=True, **create)
@@ -122,6 +137,20 @@ def run(root, c, base):
     assert "square" in c.get(handoff+"review.txt").text
     assert "后续变动" not in c.get(handoff+"subtitles.srt").text
     assert c.get(handoff+"missing.txt").status_code == 400
+    bundle = prefix+"edits/handoff.zip"
+    for invalid in ([], [alt["id"],alt["id"]], [video["task"]], [task["id"]]*4):
+        post(c,bundle,400,tasks=invalid)
+    grouped = c.post(bundle,json={"tasks":[alt["id"],task["id"]]})
+    assert grouped.ok and grouped.headers["Content-Type"] == "application/zip"
+    with zipfile.ZipFile(BytesIO(grouped.content)) as z:
+        assert z.testzip() is None and len(z.namelist()) == 10
+        for render in (alt,task):
+            folder = render["edit"]["timeline"]["aspect"]+"/"
+            assert z.read(folder+"video.mp4") == (root/render["file_path"]).read_bytes()
+            for sidecar in ("subtitles.srt","review.txt","shots.tsv","project.json"):
+                item = c.get(prefix+"edits/"+render["id"]+"/handoff/"+sidecar)
+                assert z.read(folder+sidecar) == item.content
+    assert not c.get(task_url).json().get("publish_manifest")
     assert not alt.get("publish_manifest") and not alt.get("deliveries")
     dest = root/task["file_path"]
     check(dest, 150, (1080,1080))
@@ -140,6 +169,10 @@ def run(root, c, base):
     for name in ("project.json","subtitles.srt","shots.tsv"):
         assert c.get(prefix+"edits/"+task["id"]+"/handoff/"+name).content == files[name].content
     from_export = dict(id=fresh["id"], revision=4, export=task["id"])
+    second=post(c,starts,**dict(setup,name="已导出",source=from_export))
+    assert len(second)==2 and second[0]["setup"]["source"]==from_export
+    assert c.delete(starts+"/"+preset["id"]).json()==second[:1]
+    assert c.get(before).json()==old
     third = post(c, episodes, source=from_export, title="第三期", srt=SCRIPT, pacing="sentences")
     assert third["based_on"] == from_export and len(third["timeline"]["clips"]) == 3
     # Dropping last episode's intro/outro must not turn either into a body shot.
@@ -219,4 +252,5 @@ if __name__=="__main__":
             assert c.get(base+"/api/studio/timelines/"+episode).json()["based_on"]["version"]==1
             assert c.get(base+"/api/studio/drafts/"+draft).json()["data"]["topic"]=="新版"
             assert len(c.get(base+"/api/studio/excerpts").json())==4
+            assert c.get(base+"/api/studio/episode-starts").json()[0]["setup"]["name"]=="已导出"
     print("PASS: independent episodes, revision conflicts, mix, SRT, source cuts, frozen handoff and restart")

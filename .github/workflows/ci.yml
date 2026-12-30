@@ -56,6 +56,7 @@ jobs:
           /usr/bin/python3 tests/editor_phrase.py target/debug/video-workbench
           /usr/bin/python3 tests/editor_cleanup.py target/debug/video-workbench
           /usr/bin/python3 tests/editor_highlights.py target/debug/video-workbench
+          /usr/bin/python3 tests/editor_trials.py target/debug/video-workbench
           /usr/bin/python3 tests/studio_smoke.py target/debug/video-workbench
       - name: Test publication forms on a loopback fixture
         if: runner.os == 'Windows'

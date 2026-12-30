@@ -35,7 +35,8 @@ function createEpisodeTools({studio,request,stop,activate,url,aspect,styles,look
       if(error)el.scrollIntoView({block:"nearest"});
     };
     try{
-      const [projects,c]=await Promise.all([request(),check,refreshLibrary()]);
+      const startsUrl=apiPath+"episode-starts";
+      const [projects,c,,saved]=await Promise.all([request(),check,refreshLibrary(),studio(startsUrl).catch(e=>e)]);
       if(!box.open)return;
       const {tasks,items}=library();
       const choices=[...items.map(m=>["material/"+m.id,m.name]),...tasks.map(t=>["task/"+t.id,t.title])];
@@ -46,7 +47,11 @@ function createEpisodeTools({studio,request,stop,activate,url,aspect,styles,look
       if(id&&!speech&&!projects.some(p=>p.id===id))throw Error("找不到所选上期工程，请重新打开工程库。");
       const exportLabel=t=>"成片 · "+t.title+" · v"+t.edit.revision+" · "+aspect[t.edit.timeline.aspect];
       $(".episode-form-area").innerHTML=`<form id="ep-form">
-        <section><div class="ep-pair">
+        <section>
+        <div id="ep-starts" hidden><label>常用起点<select id="ep-favorite"></select></label>
+          <button type="button" id="ep-remove" class="text-button" disabled>移除起点</button>
+          <small id="ep-start-info"></small></div>
+        <div class="ep-pair">
         <label>沿用剪法<select id="ep-base">${select([["","不沿用，从本期开始"],...projects.map(p=>[p.id,p.title+" · v"+p.revision]),...exports.map(t=>["export/"+t.id,exportLabel(t)])],base)}</select></label>
         <label id="ep-version-label">选择版本<select id="ep-version"></select></label></div>
         <div id="ep-cut"></div>
@@ -63,6 +68,11 @@ function createEpisodeTools({studio,request,stop,activate,url,aspect,styles,look
           <option value="sentences">按本期 SRT 一句一镜</option>
           <option value="continuous">连续口播，稍后手动切分</option>
         </select></label>
+        <details id="ep-save-start" hidden><summary>把这套剪法存为常用起点</summary>
+          <small>保存所选版本、画幅、正文剪法、片头尾段数和沿用选项。下次仍需核对片头尾原声。本期文件、标题和授权不会保存到起点。</small>
+          <div class="st-row"><input id="ep-start-name" maxlength="60" aria-label="常用起点名称" placeholder="例如　每周测评 · 方形">
+          <button type="button" class="mini-button" id="ep-pin">保存起点</button></div>
+        </details>
         <div class="st-row"><small>视频、录音或 SRT 至少选一项。字幕从本期正文起算，片头自动顺延。</small>
           <button type="button" id="ep-reset" class="text-button">清空本期素材</button></div>
         <label class="st-check" id="ep-rights-row" hidden><input type="checkbox" id="ep-rights">我有权将所选文件导入本机工作台并用于剪辑。</label>
@@ -73,7 +83,7 @@ function createEpisodeTools({studio,request,stop,activate,url,aspect,styles,look
           <button type="submit" id="ep-submit" class="st-main">核对本期内容 →</button></footer>
       </form>`;
       if(!projects.length&&!exports.length&&!speech)$("#ep-base").insertAdjacentHTML("afterend",'<small>暂无时间线工程，可直接从本期口播开始。已有分镜请从首页「分镜草稿与版本」续作。</small>');
-      let outline=null,source=null,payload=null,serial=0;
+      let outline=null,source=null,payload=null,serial=0,starts=Array.isArray(saved)?saved:[];
       const uploads=new WeakMap();
       const form=$("#ep-form"),submit=$("#ep-submit"),result=$("#ep-summary");
       const initialInfo=$("#ep-info").textContent;
@@ -88,11 +98,23 @@ function createEpisodeTools({studio,request,stop,activate,url,aspect,styles,look
       $("#ep-back").onclick=()=>{
         invalidate();box.scrollTop=0;$("#ep-title").focus({preventScroll:true});
       };
-      const describe=()=>{
+      const favorite=$("#ep-favorite"),remove=$("#ep-remove"),saveStart=$("#ep-save-start");
+      const hint=msg=>$("#ep-start-info").textContent=msg;
+      function showStarts(selected=""){
+        $("#ep-starts").hidden=!starts.length&&!(saved instanceof Error);
+        favorite.innerHTML=select([["","选取已存的栏目剪法…"],...starts.map(({id,setup})=>[id,setup.name])],selected);
+        remove.disabled=!selected;
+        hint(saved instanceof Error?"常用起点暂时无法读取，可直接选择上期。":"");
+      }
+      showStarts();
+      const describe=setup=>{
         const version=$("#ep-version").value;
         const cut=outline?.versions.find(v=>String(v.revision)===version)?.cut||outline?.current;
         source=cut?{id:outline.id,revision:outline.revision,version:version?+version:null,export:outline.export}:null;
-        $("#ep-aspect").value=cut?.aspect||"vertical";
+        $("#ep-aspect").value=setup?.aspect||cut?.aspect||"vertical";
+        if(setup)$("#ep-pacing").value=setup.pacing;
+        saveStart.hidden=!(source?.version||source?.export);
+        saveStart.open=false;
         $("#ep-pacing").options[0].textContent=cut?"沿用上期切点，有字幕时对齐句首":"整段保留，按句配画面";
         if(!cut){$("#ep-cut").innerHTML="";return;}
         const limit=cut.clips.length;
@@ -112,6 +134,13 @@ function createEpisodeTools({studio,request,stop,activate,url,aspect,styles,look
           <label class="st-check"><input type="checkbox" id="ep-sound">保留所选片头尾的素材原声</label>
           <small>请核对画面里已有的文字与日期。上期绑定的混音不会带入。</small></div>
           <small>正文不带入上期台词、证据画面、标记、叠加轨道、片名和发布文案。</small>`;
+        if(setup){
+          $("#ep-intro").value=String(setup.intro);
+          $("#ep-outro").value=String(setup.outro);
+          $("#ep-style").checked=!setup.reset_style;
+          if($("#ep-terms"))$("#ep-terms").checked=!setup.reset_terms;
+          if($("#ep-guide"))$("#ep-guide").checked=setup.guide_overlays;
+        }
         updateEnds(cut);
         $("#ep-intro").onchange=$("#ep-outro").onchange=()=>updateEnds(cut);
       };
@@ -131,9 +160,10 @@ function createEpisodeTools({studio,request,stop,activate,url,aspect,styles,look
             <small>第 ${i+1} 段 · ${esc(name)} · 入点 ${sec(v.in_frame)} · ${sec(v.frames)}</small></div>`;
         }).join("");
       }
-      async function choose(rev=null){
+      async function choose(rev=null,setup=null){
         const ticket=++serial;
         submit.disabled=true;
+        source=null;saveStart.hidden=true;
         $("#ep-version").disabled=true;
         $("#ep-version").replaceChildren();
         const selected=$("#ep-base").value;
@@ -149,22 +179,72 @@ function createEpisodeTools({studio,request,stop,activate,url,aspect,styles,look
           $("#ep-version").innerHTML=select([["",snap?"已导出的版本":"当前剪辑"],...(outline?.versions||[]).map(v=>[String(v.revision),v.name+" · v"+v.revision])],String(rev));
           if(outline&&!snap)$("#ep-base").selectedOptions[0].textContent=outline.current.title+" · v"+outline.revision;
           if(rev&&+$("#ep-version").value!==rev){
-            $("#ep-refresh").hidden=false;
+            $("#ep-refresh").hidden=true;
+            $("#ep-version").disabled=false;
+            $("#ep-version").selectedIndex=-1;
             throw Error("所选命名版本已移除，请重新选择上期。");
           }
-          describe();$("#ep-version").disabled=false;submit.disabled=false;
+          describe(setup);$("#ep-version").disabled=false;submit.disabled=false;
+          if(setup?.name)hint("已套用「"+setup.name+"」。片头尾默认静音，沿用项仍可修改。");
         }catch(e){if(ticket===serial)say(e.message,true);}
       }
-      $("#ep-base").onchange=()=>{$("#ep-refresh").hidden=true;choose();};
-      $("#ep-version").onchange=describe;
+      const detach=()=>{favorite.value="";remove.disabled=true;hint("");};
+      $("#ep-base").onchange=()=>{detach();$("#ep-refresh").hidden=true;choose();};
+      $("#ep-version").onchange=()=>{detach();$("#ep-refresh").hidden=true;describe();submit.disabled=false;};
+      favorite.onchange=()=>{
+        invalidate();hint("");$("#ep-refresh").hidden=true;
+        const setup=starts.find(v=>v.id===favorite.value)?.setup;
+        remove.disabled=!setup;
+        if(!setup)return choose();
+        const src=setup.source,base=$("#ep-base");
+        base.value=src.export?"export/"+src.export:src.id;
+        if(!base.value){
+          serial++;source=null;saveStart.hidden=true;submit.disabled=true;
+          $("#ep-version").replaceChildren();$("#ep-cut").replaceChildren();
+          hint("此起点的上期已不可用。请另选工程、成片或移除起点。");
+          return;
+        }
+        choose(src.version,setup);
+      };
+      const reuseOptions=()=>({
+        aspect:$("#ep-aspect").value,source,pacing:$("#ep-pacing").value,
+        intro:Number($("#ep-intro")?.value||0),outro:Number($("#ep-outro")?.value||0),
+        guide_overlays:!!$("#ep-guide")?.checked,reset_style:$("#ep-style")?.checked===false,
+        reset_terms:$("#ep-terms")?.checked===false
+      });
+      const startName=$("#ep-start-name");
+      startName.onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing){e.preventDefault();$("#ep-pin").click();}};
+      async function editStarts(adding){
+        if(pending)return;
+        const name=startName.value.trim();
+        if(adding&&!name){startName.focus();return say("请填写常用起点名称。",true);}
+        if(!adding&&(!favorite.value||!confirm("只移除常用起点，保留上期工程、版本和所有素材？")))return;
+        pending=true;form.inert=true;
+        try{
+          starts=adding?await studio(startsUrl,{name,...reuseOptions()}):
+            await api(startsUrl+"/"+encodeURIComponent(favorite.value),{method:"DELETE",headers:{"X-Frameflow":"studio"}});
+          startName.value="";saveStart.open=false;
+          showStarts(adding?starts[0].id:"");
+          if(adding)hint("已保存。下次在这里选择它即可沿用这套剪法。");
+          say(adding?"常用起点已保存在本机。":"已移除起点，本次选择仍保留。");
+        }catch(e){
+          if(e.status===409){$("#ep-refresh").hidden=false;submit.disabled=true;}
+          say(e.message,true);
+        }finally{pending=false;form.inert=false;}
+      }
+      $("#ep-pin").onclick=()=>editStarts(true);
+      remove.onclick=()=>editStarts(false);
       $("#ep-refresh").onclick=async()=>{
         invalidate();$("#ep-refresh").hidden=true;
-        await choose();
-        if(!submit.disabled)say("已重新读取当前剪辑。请核对上期版本、画幅与片头尾，本期文件已保留。");
+        const setup=source?.version?{...reuseOptions(),name:starts.find(v=>v.id===favorite.value)?.setup.name}:null;
+        if(!setup)detach();
+        await choose(source?.version,setup);
+        if(!submit.disabled)say("已重新读取上期。请核对版本、画幅与片头尾，本期文件已保留。");
       };
       form.oninput=invalidate;
       form.onchange=e=>{
         invalidate();
+        if(e.target.matches("#ep-aspect,#ep-pacing,#ep-intro,#ep-outro,#ep-style,#ep-terms,#ep-guide"))detach();
         if(e.target.id==="ep-video"){$("#ep-upload").value="";invalidate();}
         if(e.target.id==="ep-upload"&&file("#ep-upload"))$("#ep-video").value="";
         if(e.target.type==="file")$("#ep-rights").checked=false;
@@ -193,15 +273,12 @@ function createEpisodeTools({studio,request,stop,activate,url,aspect,styles,look
           try{srt=new TextDecoder("utf-8",{fatal:true}).decode(await s.arrayBuffer());}
           catch{throw Error("请将字幕保存为 UTF-8。");}
         }
-        return {title:$("#ep-title").value.trim(),aspect:$("#ep-aspect").value,source,pacing:$("#ep-pacing").value,
-          intro:Number($("#ep-intro")?.value||0),outro:Number($("#ep-outro")?.value||0),
-          bookend_audio:!!$("#ep-sound")?.checked,guide_overlays:!!$("#ep-guide")?.checked,reset_style:$("#ep-style")?.checked===false,
-          reset_terms:$("#ep-terms")?.checked===false,srt,
+        return {title:$("#ep-title").value.trim(),...reuseOptions(),bookend_audio:!!$("#ep-sound")?.checked,srt,
           video:v?{material:await upload(v)}:$("#ep-video").value?parse($("#ep-video").value):null,
           narration:a?await upload(a,true):null};
       }
       form.onsubmit=async e=>{
-        e.preventDefault();if(pending)return;
+        e.preventDefault();if(pending||submit.disabled)return;
         pending=true;form.inert=true;
         try{
           if(payload){

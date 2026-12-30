@@ -10,7 +10,7 @@ function createReuseTools({studio,seconds,esc,time,frame,btn,doc,url,project,sto
       <div class="ed-row"><input id="excerpt-note" placeholder="动作或理由，如 拉上窗帘" maxlength="120" aria-label="片段说明">
       <button type="button" data-excerpt="save" class="ed-go">标记这段</button>
       <button type="button" data-excerpt="new" hidden>取消修改</button></div>
-      <small>保存左侧原片的开始与结束时间。再次打开可校准入点，不影响已经使用的镜头。</small>
+      <small>请标出必须出现的动作。配画时可以再加前后画面，改动不会写回标记。</small>
       <div class="excerpt-list"></div><span role="status"></span></details>`;
   }
   function connect(box,media,selection,valid,seek){
@@ -75,6 +75,112 @@ function createReuseTools({studio,seconds,esc,time,frame,btn,doc,url,project,sto
     return btn("evidence",todo?"待补拍":guide?"待配画":replace?"换镜头":"找镜头",
       `data-line="${i+1}" title="从已标记的片段中找镜头"`,todo||guide?"ed-pending-shot":"");
   }
+  // A library mark is the action to keep. Each use has its own source range.
+  // All limits are in frames and the out point is exclusive.
+  function shotCard({excerpt:r,matches},duration,conflict){
+    const long=r.end-r.start>duration,short=r.end-r.start<duration;
+    const card=document.createElement("article");
+    const $=q=>card.querySelector(q);
+    card.innerHTML=`<video src="${esc(url(r.media))}" controls preload="metadata" playsinline muted></video>
+      <div><b>${esc(r.note)}</b><small>${esc(r.name)}</small>
+        <small>原片标记 ${secondsText(r.start)} – ${secondsText(r.end)}</small>
+        <small>${matches?"命中说明 · "+esc(matches.join("、")):"手动查找"}</small>
+        <strong class="ep-used"></strong></div>
+      <button class="mini-button" data-use>试配这句</button>
+      ${!conflict&&(short||long)?`<details class="ep-trim" ${long?"open":""}>
+        <summary>${long?"标记比本句长，请确认保留哪一段":"给关键动作加前后画面"}</summary>
+        <div class="st-row">${long?`<button class="mini-button" data-align="start">取开头</button>
+          <button class="mini-button" data-align="center">取中间</button>
+          <button class="mini-button" data-align="end">取末尾</button>`:
+          `<button class="mini-button" data-align="pad" disabled>尽量补满本句</button>
+          <button class="mini-button" data-align="start">只用标记</button>`}
+          <button class="mini-button" data-play-range>▶ 回看本次选段</button></div>
+        <div class="ep-bounds"><label>原片入点（秒）<input type="number" step="any" data-in></label>
+          <label>原片出点（秒）<input type="number" step="any" data-out></label></div>
+        <small data-help></small>
+        ${long?`<label class="st-check"><input type="checkbox" data-accept>已核对这段画面，允许截短标记</label>`:""}
+      </details>`:""}`;
+    const video=$("video"),use=$("[data-use]"),trim=$("details"),accept=$("[data-accept]");
+    const first=$("[data-in]"),last=$("[data-out]"),info=$(".ep-used");
+    const minStart=long?r.start:Math.max(0,r.end-duration);
+    let maxEnd=r.end,start=r.start,end=Math.min(r.end,r.start+duration),valid=true;
+    let previewFrame;
+    function resetPlayback(){
+      video.pause();
+      if(video.readyState>=1&&valid)video.currentTime=start/30;
+    }
+    video.onloadedmetadata=()=>{if(valid)video.currentTime=start/30;};
+    video.onplay=()=>{
+      for(const other of card.parentElement?.querySelectorAll("video")||[])if(other!==video)other.pause();
+      if(!valid)return;
+      if(video.currentTime*30<start||video.currentTime*30>=end-1)video.currentTime=start/30;
+      const poll=()=>{
+        if(video.paused||!valid)return;
+        if(video.currentTime*30>=end){video.pause();video.currentTime=(end-1)/30;}
+        else previewFrame=requestAnimationFrame(poll);
+      };
+      previewFrame=requestAnimationFrame(poll);
+    };
+    video.onpause=()=>cancelAnimationFrame(previewFrame);
+    function reflect(){
+      const frames=end-start;
+      valid=Number.isInteger(start)&&Number.isInteger(end)&&start>=minStart&&end<=maxEnd&&
+        frames>=1&&frames<=duration&&(long||start<=r.start&&end>=r.end);
+      use.disabled=conflict||!valid||!!accept&&!accept.checked;
+      if(trim)$("[data-play-range]").disabled=!valid;
+      info.classList.toggle("ep-invalid",!valid);
+      if(!valid){
+        info.textContent=`请在 ${seconds(minStart)}–${seconds(maxEnd)} 秒内选取不超过 ${secondsText(duration)} 的画面${short?"，并保留完整标记":""}。`;
+        return;
+      }
+      info.textContent=`本次 ${secondsText(start)} – ${secondsText(end)} · ${frames} 帧`+
+        (frames<duration?`，余下 ${secondsText(duration-frames)} 回到主画面`:"");
+    }
+    function setRange(a,b){
+      start=a;end=b;
+      if(trim){first.value=seconds(a);last.value=seconds(b);}
+      if(accept)accept.checked=false;
+      reflect();resetPlayback();
+    }
+    setRange(start,end);
+    if(trim){
+      const help=$("[data-help]");
+      help.textContent=long?"选段需在标记内。若要完整展示，可先延长本句或在叠加轨道跨句配画。":"保留完整标记，在前后补入同一原片。";
+      if(short)trim.ontoggle=async()=>{
+        if(!trim.open||!$("[data-align=pad]").disabled)return;
+        try{
+          const asset=await studio("/api/studio/timeline-source",r.media);
+          if(!asset.frames||asset.frames<r.end)throw Error("原片时长已变，请重新标记。");
+          maxEnd=Math.min(asset.frames,r.start+duration);
+          $("[data-align=pad]").disabled=false;
+          help.textContent=`前面最多可加 ${secondsText(r.start-minStart)}，后面最多可加 ${secondsText(maxEnd-r.end)}。总长不超过 ${secondsText(duration)}。`;
+          reflect();
+        }catch(e){help.textContent=e.message;}
+      };
+      first.oninput=last.oninput=()=>{
+        start=frame(first.valueAsNumber);end=frame(last.valueAsNumber);
+        if(accept)accept.checked=false;
+        reflect();video.pause();
+        if(valid)resetPlayback();
+      };
+      if(accept)accept.onchange=reflect;
+      trim.onclick=async e=>{
+        const align=e.target.closest("[data-align]")?.dataset.align;
+        if(align==="pad"){
+          const a=Math.max(minStart,Math.min(maxEnd-duration,Math.floor((r.start+r.end-duration)/2)));
+          setRange(a,Math.min(a+duration,maxEnd));
+        }else if(align){
+          const a=align==="end"?r.end-duration:align==="center"?Math.floor((r.start+r.end-duration)/2):r.start;
+          setRange(a,Math.min(a+duration,r.end));
+        }else if(e.target.closest("[data-play-range]")&&valid){
+          resetPlayback();
+          try{await video.play();}
+          catch{help.textContent="此浏览器无法播放选段，请用即时对比核对。";}
+        }
+      };
+    }
+    return {card,range:()=>use.disabled?null:{r,start,end}};
+  }
   async function evidence(index){
     stop();
     const here=project(),l=here.transcript[index-1];
@@ -88,7 +194,7 @@ function createReuseTools({studio,seconds,esc,time,frame,btn,doc,url,project,sto
     box.innerHTML=`<header class="editor-heading"><h2>第 ${index} 句 · 找镜头</h2><button class="icon-button" data-close>×</button></header>
       <blockquote>${esc(l.text)}</blockquote>
       <small>${time(l.start)} – ${time(l.end)} · ${secondsText(l.end-l.start)}　保留主轨声音和字幕</small>
-      <p>${conflict?"已有锁定、重叠或跨句的画面。请先在叠加轨道核对，本次不会覆盖。":replace?"将替换这句的配画，其他轨道不变。":"按你在「选段」保存的说明匹配，最多推荐三段。短片段播完回到主画面。"}</p>
+      <p>${conflict?"已有锁定、重叠或跨句的画面。请先在叠加轨道核对，本次不会覆盖。":replace?"将替换这句的配画，其他轨道不变。":"按「选段」说明推荐，最多三段。调整只用于本句，原标记保留。"}</p>
       <div class="ep-pair">
         <label>查找本机标记<input type="search" aria-label="查找本机标记" placeholder="手动搜索说明或素材名"></label>
         <label>配画范围<select id="excerpt-fit"><option value="fit">完整显示 · 适合录屏</option><option value="cover">裁切铺满画布</option></select></label>
@@ -103,18 +209,28 @@ function createReuseTools({studio,seconds,esc,time,frame,btn,doc,url,project,sto
     const status=box.querySelector("[role=status]");
     const fit=box.querySelector("#excerpt-fit");
     if(replace?.content.cover)fit.value="cover";
-    let results=[],pending=false;
+    let pending=false;
+    const ranges=new WeakMap();
     function draw(){
       scope.querySelectorAll("video").forEach(v=>v.pause());
       const q=input.value.trim().toLowerCase();
-      results=q?rows.filter(v=>(v.name+" "+v.note).toLowerCase().includes(q)).map(excerpt=>({excerpt})):found;
-      scope.innerHTML=results.map(({excerpt:r,matches},i)=>`<article data-found="${i}">
-        <video src="${esc(url(r.media))}#t=${seconds(r.start)},${seconds(r.end)}" controls preload="metadata" playsinline muted></video>
-        <div><b>${esc(r.note)}</b><small>${esc(r.name)}</small>
-        <small>原片 ${secondsText(r.start)} – ${secondsText(r.end)} · 本句用 ${secondsText(Math.min(r.end-r.start,l.end-l.start))}</small>
-        <small>${matches?"命中说明 · "+esc(matches.join("、")):"手动查找"}</small></div>
-        <button class="mini-button" ${conflict?"disabled":""} data-use>试配这句</button></article>`).join("")||
-        "<p>没有匹配的标记。可手动查找，或从素材库点「选段」标记这段。暂时缺素材时可保留主画面。</p>";
+      const results=q?rows.filter(v=>(v.name+" "+v.note).toLowerCase().includes(q)).map(excerpt=>({excerpt})):found;
+      scope.replaceChildren();
+      if(!results.length)scope.innerHTML="<p>没有匹配的标记。可手动查找，或从素材库点「选段」标记这段。暂时缺素材时可保留主画面。</p>";
+      let shown=0;
+      const more=document.createElement("button");
+      more.className="mini-button";
+      function page(){
+        more.remove();
+        for(const row of results.slice(shown,shown+9)){
+          const {card,range}=shotCard(row,l.end-l.start,conflict);
+          card.dataset.found=shown++;ranges.set(card,range);scope.append(card);
+        }
+        if(shown<results.length){
+          more.textContent=`查看更多 · 还有 ${results.length-shown} 段`;scope.append(more);
+        }
+      }
+      more.onclick=page;page();
     }
     input.oninput=draw;draw();
     box.onclose=()=>{scope.querySelectorAll("video").forEach(v=>v.pause());box.remove();};
@@ -132,14 +248,15 @@ function createReuseTools({studio,seconds,esc,time,frame,btn,doc,url,project,sto
         }else if(button.hasAttribute("data-clear")){
           await plan([{op:"erase",index:replace.index}],`第 ${index} 句 · 移除配画，恢复主画面`,l.start,true);
         }else{
-          const r=results[+button.closest("article").dataset.found].excerpt;
-          const frames=Math.min(l.end-l.start,r.end-r.start);
+          const range=ranges.get(button.closest("article"))();
+          if(!range)return;
+          const {r,start,end}=range,frames=end-start;
           const cover=fit.value==="cover";
-          const item={start:l.start,frames,content:{kind:"overlay",media:r.media,in_frame:r.start,
+          const item={start:l.start,frames,content:{kind:"overlay",media:r.media,in_frame:start,
             x:50,y:50,width:cover?100:90,cover,opacity:100}};
           const ops=[{op:"layer",index:replace?.index,item}];
           if(todo||guide)ops.push(clearMark);
-          await plan(ops,`第 ${index} 句 · ${r.note} · 原片 ${secondsText(r.start)} – ${secondsText(r.start+frames)}`,l.start,true);
+          await plan(ops,`第 ${index} 句 · ${r.note} · 原片 ${secondsText(start)} – ${secondsText(end)}`,l.start,true);
         }
         box.close();
       }catch(err){status.textContent=err.message;}

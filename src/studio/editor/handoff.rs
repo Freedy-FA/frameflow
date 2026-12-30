@@ -1,6 +1,9 @@
 //! Freeze editorial sidecars using the same immutable cut as the MP4.
 use super::*;
 use std::fmt::Write;
+use std::io::{self, Write as IoWrite};
+use tokio::sync::mpsc;
+use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
 pub(crate) async fn write(
     dir: &std::path::Path,
@@ -54,7 +57,129 @@ pub(super) async fn download(
         .into_response())
 }
 
-fn files(snap: &Snapshot, package: Option<&VideoTask>) -> Result<Vec<(&'static str, Vec<u8>)>> {
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Selection {
+    tasks: Vec<Uuid>,
+}
+
+type Sidecars = Vec<(&'static str, Vec<u8>)>;
+
+struct Cut {
+    aspect: String,
+    movie: std::fs::File,
+    size: u64,
+    sidecars: Sidecars,
+}
+
+// Check and open every original before sending the first byte. A later
+// transcode or change to a task's caption must not enter this archive.
+async fn select(s: &AppState, tasks: Vec<Uuid>) -> Result<Vec<Cut>> {
+    ensure!((1..=3).contains(&tasks.len()), "请选择同一版的 1–3 条成片");
+    let mut cuts = Vec::new();
+    let mut origin = None;
+    for id in tasks {
+        let task = s
+            .store
+            .get(&id.to_string())
+            .await
+            .context("找不到成片任务")?;
+        let snap = task.edit.context("请只选择时间线成片")?;
+        let key = (snap.project_id, snap.revision);
+        ensure!(
+            *origin.get_or_insert(key) == key,
+            "只能合并同一工程、同一版的成片"
+        );
+        let aspect = &snap.timeline.aspect;
+        ensure!(
+            !cuts.iter().any(|c: &Cut| c.aspect == *aspect),
+            "每种画幅只选一条成片"
+        );
+        let path = s.config.data_dir.join("media").join(format!("{id}.mp4"));
+        ensure!(
+            task.file_path.as_deref().map(std::path::Path::new) == Some(path.as_path()),
+            "尚未生成对应的剪辑 MP4"
+        );
+        let movie = fs::File::open(path)
+            .await
+            .context("原始成片已移走，请重新导出")?;
+        let meta = movie.metadata().await?;
+        ensure!(meta.is_file() && meta.len() > 0, "原始成片无效，请重新导出");
+        cuts.push(Cut {
+            aspect: aspect.clone(),
+            movie: movie.into_std().await,
+            size: meta.len(),
+            sidecars: files(&snap, None)?,
+        });
+    }
+    Ok(cuts)
+}
+
+// Apply back pressure while writing large MP4s. No temporary archive is
+// retained, and closing the browser request stops the writer.
+struct Chunks(mpsc::Sender<io::Result<Vec<u8>>>);
+impl IoWrite for Chunks {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.0
+            .blocking_send(Ok(data.to_vec()))
+            .map_err(|_| io::ErrorKind::BrokenPipe)?;
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+fn archive(output: impl IoWrite, cuts: Vec<Cut>) -> Result<()> {
+    let mut zip = ZipWriter::new_stream(io::BufWriter::with_capacity(128 * 1024, output));
+    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    for mut cut in cuts {
+        let dir = cut.aspect;
+        zip.start_file(
+            format!("{dir}/video.mp4"),
+            options.large_file(cut.size >= u64::from(u32::MAX)),
+        )?;
+        ensure!(
+            io::copy(&mut cut.movie, &mut zip)? == cut.size,
+            "原始成片发生变化"
+        );
+        for (name, contents) in cut.sidecars {
+            zip.start_file(format!("{dir}/{name}"), options)?;
+            zip.write_all(&contents)?;
+        }
+    }
+    zip.finish()?.flush()?;
+    Ok(())
+}
+
+pub(super) async fn bundle(
+    State(s): State<AppState>,
+    Json(selection): Json<Selection>,
+) -> Result<Response, Error> {
+    let cuts = select(&s, selection.tasks).await?;
+    let (tx, rx) = mpsc::channel(4);
+    tokio::task::spawn_blocking(move || {
+        if let Err(e) = archive(Chunks(tx.clone()), cuts) {
+            let _ = tx.blocking_send(Err(io::Error::other(e)));
+        }
+    });
+    let stream = futures_util::stream::unfold(rx, |mut rx| async move {
+        rx.recv().await.map(|chunk| (chunk, rx))
+    });
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/zip"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"handoff.zip\"",
+            ),
+        ],
+        Body::from_stream(stream),
+    )
+        .into_response())
+}
+
+fn files(snap: &Snapshot, package: Option<&VideoTask>) -> Result<Sidecars> {
     let t = &snap.timeline;
     t.validate()?;
     let name = |media| {

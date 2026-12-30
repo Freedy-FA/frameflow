@@ -4,8 +4,11 @@ use super::*;
 
 use std::collections::HashSet;
 
+mod starts;
+
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
+        .merge(starts::routes())
         .route("/episodes", post(create_episode))
         .route("/timelines/{id}/outline", get(outline))
         .route("/editor-check", get(capabilities))
@@ -173,7 +176,7 @@ fn bookend(c: &Clip, kind: Bookend, audio: bool) -> Clip {
     clean
 }
 
-#[derive(Clone, Copy, Default, Deserialize)]
+#[derive(Clone, Copy, Default, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum Pacing {
     #[default]
@@ -325,38 +328,42 @@ fn compose(r: &Episode, old: &Timeline, mut body: Clip, script_only: bool) -> Re
 // after a valid recording or SRT has been checked and the user commits.
 const BLANK: Uuid = Uuid::from_u128(0x7742c540_4564_4cc8_9ca1_411acda33f7d);
 
+async fn source_cut(s: &AppState, src: &Origin) -> Result<Timeline> {
+    Ok(if let Some(id) = src.export {
+        let task = s
+            .store
+            .get(&id.to_string())
+            .await
+            .context("找不到这条成片任务")?;
+        let snap = task.edit.context("这条成片没有时间线快照")?;
+        ensure!(
+            src.version.is_none()
+                && src.id == snap.project_id
+                && src.revision == snap.revision
+                && task.file_path.is_some(),
+            "成片与所选工程版本不符"
+        );
+        snap.timeline.validate()?;
+        snap.timeline
+    } else {
+        let p = load(s, src.id, Some(src.revision)).await?;
+        if let Some(rev) = src.version {
+            let v = p
+                .versions
+                .into_iter()
+                .find(|v| v.revision == rev)
+                .context("找不到指定的上期版本")?;
+            v.timeline.validate()?;
+            v.timeline
+        } else {
+            p.timeline
+        }
+    })
+}
+
 async fn prepare(s: &AppState, ed: &Editor, r: &Episode) -> Result<(Project, Value)> {
     let previous = if let Some(src) = &r.source {
-        if let Some(id) = src.export {
-            let task = s
-                .store
-                .get(&id.to_string())
-                .await
-                .context("找不到这条成片任务")?;
-            let snap = task.edit.context("这条成片没有时间线快照")?;
-            ensure!(
-                src.version.is_none()
-                    && src.id == snap.project_id
-                    && src.revision == snap.revision
-                    && task.file_path.is_some(),
-                "成片与所选工程版本不符"
-            );
-            snap.timeline.validate()?;
-            snap.timeline
-        } else {
-            let p = load(s, src.id, Some(src.revision)).await?;
-            if let Some(rev) = src.version {
-                let v = p
-                    .versions
-                    .into_iter()
-                    .find(|v| v.revision == rev)
-                    .context("找不到指定的上期版本")?;
-                v.timeline.validate()?;
-                v.timeline
-            } else {
-                p.timeline
-            }
-        }
+        source_cut(s, src).await?
     } else {
         seed::blank("新建".into(), "vertical".into())
     };

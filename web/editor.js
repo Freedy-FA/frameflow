@@ -48,7 +48,7 @@
   let monitor=null,precise=false,ripple=true,loop=false,rangeIn=null,rangeOut=null;
   let selectedLines=new Set(),draftView=null,assembly=null,compare=null;
   let silence={min_ms:500,edge_ms:100,threshold_db:-45};
-  let prior=[],priorCount=0,history=[],includeDialogue=false;
+  let prior=[],priorCount=0,priorRounds=[],savedTrials=[],includeDialogue=false;
   let pendingSource=null,sourceScan=null,recording=null;
   const pickedMedia=new Map();
   const locked=()=>layerIndex>=0&&focused()?.locked;
@@ -154,6 +154,7 @@
     const subtitle=t.edit.timeline.clips.some(c=>c.caption?.trim()||c.cues?.length);
     const files=[...(subtitle?[["subtitles.srt","字幕 SRT"]]:[]),["shots.tsv","镜头表"],["review.txt","核对单"],["project.json","工程 JSON"]];
     return `<details class="ed-handoff"><summary>交接文件 · v${t.edit.revision}</summary><div class="ed-row">
+      <button type="button" class="mini-button" data-handoff="zip" data-job="${t.id}">MP4 与交接文件 ZIP ↓</button>
       ${files.map(([file,label])=>`<button type="button" class="mini-button" data-handoff="${file}" data-job="${t.id}">${label} ↓</button>`).join("")}
       </div><small>与本次剪辑 MP4 同版。工程仍需本机素材库。${subtitle?"字幕仅含主轨台词。":"本版没有主轨台词。"}</small></details>`;
   };
@@ -162,11 +163,14 @@
     if(!b||b.disabled)return;
     b.disabled=true;
     try{
-      const id=encodeURIComponent(b.dataset.job),file=b.dataset.handoff;
-      const res=await fetch("/api/studio/edits/"+id+"/handoff/"+encodeURIComponent(file),{headers});
+      const file=b.dataset.handoff,name=b.closest("[data-export-name]").dataset.exportName;
+      const res=file==="zip"?await fetch("/api/studio/edits/handoff.zip",{
+        method:"POST",headers:{...headers,"Content-Type":"application/json"},
+        body:JSON.stringify({tasks:b.dataset.job.split(",")})
+      }):await fetch("/api/studio/edits/"+encodeURIComponent(b.dataset.job)+"/handoff/"+encodeURIComponent(file),{headers});
       if(!res.ok)throw Error((await res.json()).error||"无法下载交接文件");
-      download(await res.blob(),file,b.closest("[data-export-name]").dataset.exportName);
-    }catch(error){showToast(error.message,true);}
+      download(await res.blob(),file,name);
+    }catch(error){if(dialog.open)message(error.message,true);else showToast(error.message,true);}
     finally{b.disabled=false;}
   });
   window.timelineCard=t=>`<div class="material-entry" data-export-name="${esc(exportName(t))}"><div><strong>时间线成片 · ${t.edit.timeline.clips.length} 段</strong>
@@ -252,7 +256,7 @@
     assembly=null;
     clearStrips();
     pickedMedia.clear();
-    prior=[];history=[];selectedLines.clear();draftView=null;includeDialogue=false;
+    prior=[];priorRounds=[];savedTrials=[];selectedLines.clear();draftView=null;includeDialogue=false;
     rangeIn=rangeOut=null;loop=false;
     chosen=head=0;layerIndex=-1;scale=1;dirty=false;
     query=question=lineFilter="";lineDraft=null;tab=startTab;sourceTab=items.length||!tasks.length?"library":"tasks";
@@ -780,6 +784,7 @@
     const n="第 "+op.clip+" 段";
     switch(op.op){
       case "highlights":return `第 ${op.line} 句 · ${op.words.length?"高亮 "+op.words.length+" 处":"清除高亮"}`;
+      case "move_line":return `第 ${op.line} 句 → ${op.to_end?"片尾":"片头"} · 保留其余音画`;
       case "assemble":return `按第 ${op.lines.join(" → ")} 句组片 · 每侧最多 ${op.padding||0} 帧留白`;
       case "cut_phrases":return `批量剪掉 ${op.cuts.length} 处字词与音画`;
       case "cut_words":return `第 ${op.line} 句 · 剪掉 ${time(op.start)} 至 ${time(op.end)} 的 ${op.end-op.start} 帧音画`;
@@ -1100,6 +1105,14 @@
     }catch(e){el.value=String(old);throw e;}
   }
   function planRows(p){
+    const first=p.ops[0];
+    if(p.ops.length===1&&first.op==="assemble"&&!p.fromLines&&!first.padding&&
+        first.lines.every((n,i)=>!i||n>first.lines[i-1])){
+      const kept=new Set(first.lines);
+      p.checked=transcript().map((_,i)=>kept.has(i+1));
+      return transcript().map((l,i)=>({take:i+1,label:`${pad(i+1)}　${l.text} · ${seconds(l.end-l.start)} 秒`}));
+    }
+    if(p.rounds?.length>1)return p.ops.map(op=>({label:describe(op),locked:true}));
     if(p.ops.length===1&&p.ops[0].op==="cut_phrases")return p.ops[0].cuts.map(c=>{
       const text=Array.from(transcript()[c.line-1].text).slice(c.from,c.to).join("");
       return {range:c,label:`第 ${c.line} 句 ·「${text}」· ${time(c.start)} – ${time(c.end)}`};
@@ -1123,21 +1136,23 @@
   function reviewPlan(p){
     const list=p.all??=planRows(p);
     p.checked??=list.map(()=>true);
-    const linked=p.ops.some(op=>["excise","assemble","cut_words","cut_phrases"].includes(op.op)&&op.ripple);
-    const relevant=p.ops.some(op=>["assemble","excise","cut_range","cut_words","cut_phrases"].includes(op.op));
+    const linked=p.ops.some(op=>["excise","assemble","move_line","cut_words","cut_phrases"].includes(op.op)&&op.ripple);
+    const relevant=p.ops.some(op=>["assemble","move_line","excise","cut_range","cut_words","cut_phrases"].includes(op.op));
     const n=p.checked.filter(Boolean).length;
     return `<section class="ed-plan"><b>${esc(p.summary)}</b>
       <p>${seconds(p.before)} → ${seconds(p.after)} 秒 · 修改后 ${p.count} 段</p>
       ${relevant?`<p>${linked?"未锁定的附加片段跟随主轨，锁定的保留原位置。":"仅剪主轨，附加片段保留原位置。"}</p>`:""}
       ${relevant&&p.layers?reuse.layerChanges(doc().layers,p.layers):""}
       ${list.length>1&&list[0].locked?'<small>有先后依赖的操作会一起应用。</small>':""}
+      ${list[0]?.take?'<small>勾选要保留的台词，可增减句子。手动调整后以实际时长为准。</small>':""}
       <div class="ed-checklist">${list.map((row,i)=>p.pool?footageRow(p,i):`<div>
         <label class="ed-check">${list.length>1&&!row.locked?`<input type="checkbox" data-review="${i}" ${p.checked[i]?"checked":""}>`:""}${esc(row.label)}</label>
-        ${row.listen!=null?btn("listen-mark","▶",`data-at="${row.listen}" title="试听标记附近"`):row.range||row.at!=null?btn("listen-cut","▶",`data-review-id="${i}" title="带前后各半秒试听原片"`):""}</div>`).join("")}</div>
+        ${row.take?btn("trial-listen","▶",`data-line="${row.take}" aria-label="试听原第 ${row.take} 句"`):row.listen!=null?btn("listen-mark","▶",`data-at="${row.listen}" title="试听标记附近"`):row.range||row.at!=null?btn("listen-cut","▶",`data-review-id="${i}" title="带前后各半秒试听原片"`):""}</div>`).join("")}</div>
       ${p.transcript?`<div class="ed-line-draft">${p.transcript.map((l,i)=>`<p><small>${pad(i+1)}　${time(l.start)} – ${time(l.end)}</small><br>${esc(l.text)}</p>`).join("")}</div>`:""}
       <div class="ed-row">${p.after?btn("compare-plan","即时对比")+btn("audition","▶ 预览建议"):""}${btn("apply-suggestion",n===list.length?"应用全部":`应用 ${n} 项`,"","ed-go")}
       ${!p.fromLines&&p.after?btn("refine","继续调整"):""}${p.batch?btn("cleanup","调整切点"):""}${p.ops.length===1&&p.ops[0]?.op==="cut_words"?btn("phrase","调整切点",`data-line="${p.ops[0].line}"`):""}${btn("dismiss","放弃")}</div>
-      <small>尚未写入。应用后可以整组撤销。</small></section>`;
+      ${p.rounds?trialControls(p):""}
+      <small>尚未应用到工程。应用后可以整组撤销。</small></section>`;
   }
   async function reviewChange(el){
     const p=proposal;
@@ -1146,7 +1161,8 @@
     if(!checked.some(Boolean)){el.checked=true;throw Error("至少选择一项，或点「放弃」。");}
     const original=p.original??=p.ops;
     const key=original[0].op==="cut_phrases"?"cuts":p.all[0].range?"ranges":p.all[0].at!=null?"points":null;
-    const ops=key?[{...original[0],[key]:original[0][key].filter((_,i)=>checked[i])}]:original.filter((_,i)=>checked[i]);
+    const ops=p.all[0].take?[{...original[0],lines:p.all.filter((_,i)=>checked[i]).map(row=>row.take)}]:
+      key?[{...original[0],[key]:original[0][key].filter((_,i)=>checked[i])}]:original.filter((_,i)=>checked[i]);
     const y=$(".ed-checklist").scrollTop;
     const scroll=$("#ed-fields").scrollTop;
     try{
@@ -1158,26 +1174,142 @@
         const cuts=ops[0].cuts;
         for(const h of p.batch.results)h.checked=cuts.some(c=>c.line===h.line&&c.from===h.from&&c.to===h.to&&c.start===h.start&&c.end===h.end);
       }
-      p.summary=`已选 ${checked.filter(Boolean).length} / ${checked.length} 项`;
+      if(p.rounds)p.rounds.at(-1).end=ops.length;
+      p.summary=p.all[0].take?`按原顺序保留 ${ops[0].lines.length} / ${checked.length} 句`:
+        `已选 ${checked.filter(Boolean).length} / ${checked.length} 项`;
       $(".ed-plan").outerHTML=reviewPlan(p);
       $(".ed-checklist").scrollTop=y;$("#ed-fields").scrollTop=scroll;
     }catch(e){el.checked=!el.checked;throw e;}
   }
+  function dialogueControls(){
+    const target=Math.max(1,Math.min(30,Math.floor(total()/fps*.65)));
+    return `<details class="ed-block ed-dialogue-tools"><summary>按台词或时长试剪</summary>
+      <label>想怎么剪<select id="ed-intent">${choices({compact:"按时长保留整句",front:"把这句移到片头",end:"把这句移到片尾",keep:"只留匹配的句子",cut:"剪掉匹配的句子"},"compact")}</select></label>
+      <label id="ed-duration-wrap">目标上限（秒）<input type="number" min="1" max="1800" step="0.1" value="${target}" id="ed-duration"></label>
+      <label>台词关键词<input type="text" maxlength="120" placeholder="如 灯塔，按时长剪时可不填" id="ed-keyword"></label>
+      <small>按时长剪会优先保留包含关键词的整句，其他句子按时长搭配。请检查上下文。</small>
+      ${btn("dialogue-prompt","填入要求")}</details>`;
+  }
+  function dialoguePrompt(){
+    const keyword=$("#ed-keyword").value.trim(),intent=$("#ed-intent").value,duration=$("#ed-duration");
+    if(intent==="compact"&&!duration.reportValidity())return;
+    if(intent==="compact"&&!duration.value)throw Error("请填写目标时长。");
+    if(intent!=="compact"&&!keyword)throw Error("请输入要定位的台词关键词。");
+    if(/[「」『』“”；;、"]/.test(keyword))throw Error("请填一个关键词，不用加引号。");
+    const subject=`包含「${keyword}」`;
+    question={compact:`压缩到${duration.value}秒${keyword?"，必留「"+keyword+"」":""}`,
+      front:`把${subject}的那句放到开头`,end:`把${subject}的那句放到结尾`,
+      keep:`只保留${subject}的句子`,cut:`剪掉${subject}的句子`}[intent];
+    proposal=null;fields();$("#ed-question").focus();
+  }
+  function trialControls(p){
+    return `<details class="ed-save-trial"><summary>保存试剪方案</summary>
+      <form id="ed-trial-form">
+        <label>方案名<input id="ed-trial-name" required maxlength="60" placeholder="如 灯塔先讲 · 短版"></label>
+        <small>仅在本机保存这 ${p.rounds.length} 轮要求的原文、所选操作和剪前时间线。重开时不调用模型。</small>
+        <button type="submit">保存到本机</button>
+      </form></details>`;
+  }
+  async function saveTrial(){
+    const p=proposal,name=$("#ed-trial-name").value.trim();
+    if(!p?.rounds||p.project_id!==project.id||p.revision!==project.revision)throw Error("建议已过期。");
+    const saved=await request(route("/trials"),{revision:p.revision,name,ops:p.ops,rounds:p.rounds});
+    if(proposal!==p)return;
+    $(".ed-save-trial").open=false;
+    $(".ed-save-trial summary").textContent="已保存 · "+saved.name+"　另存一份";
+    $("#ed-trial-name").value="";
+    message("已保留试剪方案，工程未改变。可从「剪辑助手 → 试剪方案」继续。");
+  }
+  async function listTrials(){
+    const here=project;
+    const data=await request(route("/trials"));
+    if(here!==project)return;
+    if(data.revision!==project.revision)throw Error("工程已更新，请重载后查看试剪。");
+    savedTrials=data.items;tab="trials";fields();
+  }
+  function trialsPanel(){
+    const playable=savedTrials.filter(t=>t.frames);
+    const options=selected=>playable.map((t,i)=>`<option value="${t.id}" ${i===selected?"selected":""}>${esc(t.name)}</option>`).join("");
+    return `<div class="ed-row ed-trial-top"><h3>试剪方案 <small>${savedTrials.length} / 12</small></h3>${btn("assistant","返回助手")}</div>
+      ${playable.length>1?`<div class="ed-block ed-pair-picker">
+        <label>A<select id="ed-trial-a" aria-label="方案 A">${options(1)}</select></label>
+        <label>B<select id="ed-trial-b" aria-label="方案 B">${options(0)}</select></label>
+        ${btn("trial-pair","对比两套方案","","ed-go")}
+      </div>`:""}
+      <small>方案单独保存在本机。原剪辑有变化时可对比或另存工程，保留当前剪辑。</small>
+      ${savedTrials.map(t=>`<article class="ed-saved" data-trial="${t.id}">
+        <b>${esc(t.name)}</b><small>${shortDate(t.created_at)} · 基于 v${t.revision} · ${t.rounds} 轮 · ${seconds(t.frames)} 秒</small>
+        ${t.compatible?"":'<small>原剪辑已改变，无法直接套用。</small>'}
+        <div class="ed-row ed-line-tools">
+          ${btn("trial-resume","继续试剪",t.compatible?"":"disabled","ed-go")}
+          ${btn("trial-compare","与当前对比",total()&&t.frames?"":"disabled")}
+          ${btn("trial-branch","另存工程") }${btn("trial-delete","移除")}
+        </div></article>`).join("")||'<p class="ed-note">生成建议后，展开「保存试剪方案」，下次可从这里继续。</p>'}`;
+  }
+  async function compareTrials(){
+    const here=project,a=$("#ed-trial-a").value,b=$("#ed-trial-b").value;
+    if(a===b)throw Error("请选择两个不同的试剪方案。");
+    const pair=await request(route(`/trials/${a}/compare/${b}`));
+    if(here!==project||tab!=="trials")return;
+    if(pair.revision!==project.revision)throw Error("工程已更新，请重载后对比。");
+    stop();
+    showComparison({},pair.b.trial.name,0,pair.b,null,pair);
+  }
+  function showTrial(p){
+    stop();
+    prior=[];priorRounds=[];includeDialogue=useModel=false;
+    question=p.rounds.at(-1).prompt;
+    proposal=p;tab="assistant";fields();
+    $(".ed-plan").scrollIntoView({block:"nearest"});
+  }
+  async function useTrial(a,id){
+    const t=savedTrials.find(v=>v.id===id),here=project;
+    if(!t)return;
+    const path=route("/trials/"+id);
+    if(a==="trial-delete"){
+      if(!confirm(`移除试剪方案「${t.name}」？此操作无法撤销。工程和素材将保留。`))return;
+      await api(root+path,{headers,method:"DELETE"});
+      if(here===project)await listTrials();
+      return;
+    }
+    const saved=await request(path);
+    if(here!==project)return;
+    if(saved.revision!==project.revision)throw Error("工程已更新，请重载后再试。");
+    if(a==="trial-compare")return reviewCut({},t.name,0,saved.preview,saved.ops);
+    if(a==="trial-branch"){
+      const timeline=saved.preview.timeline;
+      timeline.title=Array.from(t.name+" · "+timeline.title).slice(0,120).join("");
+      return load({kind:"import",timeline});
+    }
+    if(!saved.trial.compatible)throw Error("工程已改变，请另存为独立工程。");
+    showTrial({...saved,summary:`${t.name} · ${t.rounds} 轮试剪`,layers:saved.preview.timeline.layers});
+  }
+  async function returnRound(index){
+    const here=project,p=proposal;
+    const turns=(p?.rounds||priorRounds).slice(0,index+1);
+    const ops=(p?.ops||prior).slice(0,turns.at(-1).end);
+    const next=await request(route(),{revision:here.revision,ops,dry_run:true});
+    if(here!==project||p!==proposal)return;
+    showTrial({project_id:here.id,revision:here.revision,rounds:turns,ops,
+      before:total(),after:next.frames,count:next.timeline.clips.length,layers:next.timeline.layers,
+      summary:`第 ${turns.length} 轮 · ${turns.at(-1).prompt}`});
+  }
   function assistant(){
-    return `<h3>剪辑助手 <small>${prior.length?"草稿 · "+prior.length+" 项":"第 "+selected()+" 段"}</small></h3>
-      ${history.length?`<details class="ed-block"><summary>本次对话 · ${history.length}</summary>${history.map(v=>`<p>${esc(v.prompt)}</p><small>${esc(v.summary)}</small>`).join("")}</details>`:""}
-      ${prior.length?`<p class="ed-note">在上次试剪结果上继续调整。片段和台词按草稿顺序编号。默认选中第 ${Math.min(selected(),priorCount)} 段。</p>${btn("discard-prior","清空草稿")}`:
+    const rounds=proposal?.rounds||(prior.length?priorRounds:[]);
+    return `<div class="ed-row ed-trial-top"><h3>剪辑助手 <small>${prior.length?"草稿 · "+prior.length+" 项":"第 "+selected()+" 段"}</small></h3>${btn("trials","试剪方案")}</div>
+      ${rounds.length?`<details class="ed-block ed-rounds"><summary>本次对话 · ${rounds.length} 轮</summary>${rounds.map((v,i)=>`<div><small>第 ${i+1} 轮 · ${v.end-(rounds[i-1]?.end||0)} 项</small><p>${esc(v.prompt)}</p>${i<rounds.length-1||!proposal?btn("return-round","回到这轮",`data-round="${i}"`):""}</div>`).join("")}</details>`:""}
+      ${prior.length&&!proposal?`<p class="ed-note">在上次试剪结果上继续调整。片段和台词按草稿顺序编号。默认选中第 ${Math.min(selected(),priorCount)} 段。</p>${btn("return-round","返回试剪",`data-round="${priorRounds.length-1}"`)}${btn("discard-prior","清空草稿")}`:
       '<p class="ed-note">先试剪再应用。多条本机指令用分号隔开。</p>'}
       <select id="ed-engine" aria-label="解析方式"><option value="local">本机指令 · 离线</option><option value="model" ${useModel?"selected":""}>使用已配置的模型</option></select>
       <textarea id="ed-question" maxlength="1000" rows="3" aria-label="剪辑要求" placeholder="全片叠化；金色字幕；第1段推近到130%">${esc(question)}</textarea>
-      ${!useModel&&transcript().length?`<div class="ed-row ed-examples">${["清理口头禅","清理重复词","逐词高亮"].map(x=>btn("example",x)).join("")}</div>
+      ${!useModel&&transcript().length?`${dialogueControls()}<div class="ed-row ed-examples">${["清理口头禅","清理重复词","逐词高亮"].map(x=>btn("example",x)).join("")}</div>
         <small>试试「剪掉第1句里的那个」或「批量剪掉『那个』」。可在文字稿中逐处调切点。</small>`:""}
       ${useModel?`<label class="ed-check"><input id="ed-dialogue" type="checkbox" ${includeDialogue?"checked":""}>附带逐句文字稿和时间码，允许建议按句剪除或重新编排</label>
         <label class="ed-check"><input id="ed-consent" type="checkbox">同意将本次要求、主轨参数、片段字幕与上面选中的内容发给所配模型，可能计费。不发送媒体、路径或素材编号。</label>`:
-        `<div class="ed-row ed-examples">${["识别镜头","精简口播","全片去静音","金色字幕","配乐避让","按标记生成章节","片头标题 海岬的一天","全片叠化","推近到130%","全片模糊背景","全片鲜明","1.25倍速","只保留第1、3句","按第3、1、2句组片"].map(x=>btn("example",x)).join("")}</div>
+        `<details class="ed-block ed-more-examples"><summary>更多本机指令</summary><div class="ed-row ed-examples">${["识别镜头","精简口播","全片去静音","金色字幕","配乐避让","按标记生成章节","片头标题 海岬的一天","全片叠化","推近到130%","全片模糊背景","全片鲜明","1.25倍速","只保留第1、3句","按第3、1、2句组片"].map(x=>btn("example",x)).join("")}</div>
         <details class="ed-block" id="ed-silence"><summary>停顿检测设置</summary>
           <div class="ed-grid">${num("min_ms","最短停顿 ms",silence.min_ms,200,5000,1)}${num("edge_ms","两侧各留 ms",silence.edge_ms,0,1000,1)}${num("threshold_db","阈值 dB",silence.threshold_db,-70,-20,1)}</div>
-          ${btn("example","去静音")} <small>仅分析所选段</small></details>`}
+          ${btn("example","去静音")} <small>仅分析所选段</small></details></details>`}
       ${btn("suggest","生成剪辑建议",clip()?"":"disabled","ed-go")}
     ${proposal?reviewPlan(proposal):""}`;
   }
@@ -1195,34 +1327,89 @@
         ${btn("episode-version","按这版做下一期")}
       </article>`).join("")||'<p class="ed-note">试剪前可先保留一版，方便随时回来对照。</p>'}`;
   }
-  async function reviewCut(changes,name,start=null){
+  // Only link A/B when we can follow the original sentence through every edit.
+  function trialPositions(ops,next){
+    let lines=transcript().map((_,i)=>i);
+    if(!ops?.some(op=>["assemble","move_line"].includes(op.op)))return [];
+    for(const op of ops){
+      if(op.op==="assemble")lines=op.lines.map(n=>lines[n-1]);
+      else if(op.op==="move_line"){
+        const [i]=lines.splice(op.line-1,1);
+        if(op.to_end)lines.push(i);else lines.unshift(i);
+      }else if(!["caption_style","title","mark","layer","keyframe","set","canvas"].includes(op.op))return [];
+    }
+    if(lines.length!==next.transcript.length||lines.some((n,i)=>transcript()[n]?.text!==next.transcript[i].text))return [];
+    return lines.map((n,i)=>[transcript()[n].start,next.transcript[i].start,n+1]);
+  }
+  async function reviewCut(changes,name,start=null,preview=null,trialOps=null){
     stop();
     const original=project;
-    const next=await request(route(),{revision:project.revision,...changes,dry_run:true});
+    const next=preview||await request(route(),{revision:project.revision,...changes,dry_run:true});
     if(project!==original||!next.frames)return;
+    showComparison(changes,name,start,next,trialOps);
+  }
+  function pairedLines(pair){
+    const {a,b,rows}=pair;
+    const shared=rows.filter(r=>r.a&&r.b).length;
+    const counts=`共有 ${shared} · 仅 A ${a.transcript.length-shared} · 仅 B ${b.transcript.length-shared}`;
+    const lines=rows.map((row,i)=>{
+      const l=a.transcript[row.a-1],r=b.transcript[row.b-1];
+      const tag=!l?"仅 B":!r?"仅 A":l.text!==r.text?"字词不同":
+        l.end-l.start!==r.end-r.start?"时长不同":row.a!==row.b?"位置不同":"共有";
+      const link=(line,side,n)=>line?`<button type="button" data-row="${i}" data-track="${side}" aria-label="${side?"B":"A"} 版第 ${n} 句，${time(line.start)}">
+        ${side?"B":"A"} · ${n} <span>${time(line.start)}</span></button>`:'<span class="ed-absent">未保留</span>';
+      return `<article><header>原第 ${row.source} 句${row.occurrence>1?" · 第 "+row.occurrence+" 次":""}<b>${tag}</b></header>
+        <p>${l&&r&&l.text!==r.text?`A　${esc(l.text)}<br>B　${esc(r.text)}`:esc((l||r).text)}</p>
+        <div>${link(l,0,row.a)}${link(r,1,row.b)}</div></article>`;
+    });
+    return `<aside class="ed-paired-lines" aria-label="台词对照"><strong>${counts}</strong><div>${lines.join("")}</div></aside>`;
+  }
+  function showComparison(changes,name,start,next,trialOps,pair=null){
+    const original=pair?.a||project;
+    const sides=[original,next],labels=[pair?original.trial.name:"当前工程",name];
+    const paired=pair?.alignment==="source";
+    const reason={different_base:"剪前版本不同",untracked:"无法追溯原句",no_dialogue:"两版都没有台词"};
     const op=changes.ops?.length===1?changes.ops[0]:null;
     const cuts=op?.op==="cut_phrases"?op.cuts:[];
     // A join in B moves earlier by the sum of *preceding* removals.
     let removed=0,join=0;
-    const joins=cuts.map(c=>{
+    const mapped=trialPositions(trialOps,next);
+    const joins=mapped.length?mapped:cuts.map(c=>{
       const at=c.start-removed;
       removed+=c.end-c.start;
       return [Math.max(0,c.start-15),Math.max(0,at-15)];
     });
     const box=document.createElement("dialog");
     box.id="ed-compare";
-    box.setAttribute("aria-label","即时对比");
-    box.innerHTML=`<header class="ed-row"><h3>即时对比</h3><small>${joins.length?"切换时从所选剪口前半秒开始":"同一时间码"} · 转场和混音以精确合成为准</small>
+    const title=pair?"方案对比":"即时对比";
+    const hint=pair?(paired?"共有台词切换时回到同句开头，其余按时间码":reason[pair.alignment]+"，按时间码切换"):
+      mapped.length?"按原句和试剪后的台词对齐":joins.length?"切换时从所选剪口前半秒开始":"同一时间码";
+    const transport='<button id="ed-ab-play" type="button">▶ 播放</button><output></output><small>空格播放 · A / B 切换</small>';
+    box.setAttribute("aria-label",title);
+    box.classList.toggle("ed-paired",paired);
+    box.innerHTML=`<header class="ed-row"><h3>${title}</h3><small>${hint} · 转场和混音以精确合成为准</small>
       <button type="button" class="ed-close" aria-label="关闭对比">×</button></header>
-      <div class="ed-switch">${[project,next].map((p,i)=>`<button type="button" data-side="${i}"><strong>${i?"B　"+esc(name):"A　当前工程"}</strong><small>${seconds(p.frames)} 秒 · ${p.timeline.clips.length} 段 · ${p.transcript.length} 句</small></button>`).join("")}</div>
+      <div class="ed-switch">${sides.map((p,i)=>`<button type="button" data-side="${i}" title="${esc(labels[i])}"><strong>${i?"B":"A"}　${esc(labels[i])}</strong><small>${seconds(p.frames)} 秒 · ${p.timeline.clips.length} 段 · ${p.transcript.length} 句${pair?" · "+(p.timeline.caption_style.hidden?"隐藏字幕":styles[p.timeline.caption_style.preset]):""}</small></button>`).join("")}</div>
+      ${paired?'<div class="ed-pair-body"><div class="ed-pair-player">':""}
       <div class="ed-compare-view"><div class="ed-stage"><div class="ed-raw"></div><div class="ed-pip"></div><div class="ed-letters"></div></div></div>
       <input id="ed-ab-range" type="range" aria-label="对比播放位置" min="0" step="1">
+      ${paired?`<div class="ed-row">${transport}</div></div>${pairedLines(pair)}</div>`:""}
       ${joins.length?`<div class="ed-row ec-jumps"><button type="button" id="ec-prev">上一处</button><b></b><button type="button" id="ec-next">下一处</button><button type="button" id="ec-replay">▶ 回听</button></div>`:""}
-      <div class="ed-row"><button id="ed-ab-play" type="button">▶ 播放</button><output></output><small>空格播放 · A / B 切换</small><button type="button" class="ed-return">返回检查</button></div>
+      <div class="ed-row">${paired?"":transport}
+        ${pair?'<button type="button" class="ed-go ed-pair-resume"></button><button type="button" class="ed-pair-branch"></button>':""}
+        <button type="button" class="ed-return">${pair?"返回方案":"返回检查"}</button></div>
       <small class="ed-error" role="status"></small>`;
     dialog.append(box);box.showModal();
     const pick=q=>box.querySelector(q),stage=pick(".ed-stage"),slider=pick("input"),toggle=pick("#ed-ab-play");
-    let side=1,at=start??(changes.ops?0:Math.min(head,next.frames-1)),live=false,timer=0,origin=0;
+    let side=pair?0:1,at=start??(changes.ops?0:Math.min(head,next.frames-1)),live=false,timer=0,origin=0;
+    const lineButtons=[new Map(),new Map()];
+    let activeLine=null;
+    for(const b of box.querySelectorAll("[data-track]")){
+      const track=+b.dataset.track,row=pair.rows[+b.dataset.row];
+      const line=sides[track].transcript[(track?row.b:row.a)-1];
+      lineButtons[track].set(line,b);
+      b.onclick=()=>setSide(track,line.start);
+    }
     const cut=()=>side?next:original;
     const viewer=new FrameflowMonitor({stage,url,asset:m=>cut().assets.find(a=>mediaId(a.media)===mediaId(m)),
       musicUrl:id=>root+route("/music/"+id),error:text=>pick(".ed-error").textContent=text});
@@ -1238,7 +1425,18 @@
       at=clamp(at,0,p.frames-1);
       slider.max=p.frames-1;slider.value=at;
       pick("output").textContent=time(at)+" / "+time(p.frames);
-      viewer.draw(p.timeline,at,p.transcript.find(l=>l.start<=at&&at<l.end),live,-1);
+      const line=p.transcript.find(l=>l.start<=at&&at<l.end);
+      viewer.draw(p.timeline,at,line,live,-1);
+      if(!paired)return;
+      const current=lineButtons[side].get(line);
+      if(activeLine===current)return;
+      activeLine?.removeAttribute("aria-current");
+      activeLine=current;
+      if(!current)return;
+      current.setAttribute("aria-current","true");
+      const card=current.closest("article"),list=card.parentElement;
+      if(card.offsetTop<list.scrollTop||card.offsetTop+card.offsetHeight>list.scrollTop+list.clientHeight)
+        list.scrollTop=card.offsetTop;
     };
     const pause=()=>{live=false;cancelAnimationFrame(timer);viewer.stop();toggle.textContent="▶ 播放";};
     const tick=()=>{
@@ -1250,7 +1448,7 @@
     };
     const cue=()=>{
       at=joins[join][side];
-      pick(".ec-jumps b").textContent=`${join+1} / ${joins.length} · 第 ${cuts[join].line} 句`;
+      pick(".ec-jumps b").textContent=`${join+1} / ${joins.length} · ${mapped.length?"原":""}第 ${mapped.length?mapped[join][2]:cuts[join].line} 句`;
       // Disabling the focused button sends subsequent A/B keys to <body>.
       if((join===0&&document.activeElement===pick("#ec-prev"))||
           (join===joins.length-1&&document.activeElement===pick("#ec-next"))){
@@ -1266,9 +1464,20 @@
       pick("#ec-next").onclick=()=>{join++;cue();show();};
       pick("#ec-replay").onclick=()=>{cue();if(live)show();else toggle.click();};
     }
-    const setSide=v=>{
+    const setSide=(v,position=null)=>{
+      if(position!=null)at=position;
+      else if(paired&&side!==v&&activeLine){
+        const row=pair.rows[+activeLine.dataset.row],n=v?row.b:row.a;
+        if(n)at=sides[v].transcript[n-1].start;
+      }
       if(joins.length&&side!==v){side=v;cue();}
       side=v;
+      if(pair){
+        const letter=side?"B":"A",resume=pick(".ed-pair-resume");
+        resume.disabled=!cut().trial.compatible;
+        resume.textContent=resume.disabled?letter+" 版原剪已变":"继续试剪 "+letter;
+        pick(".ed-pair-branch").textContent=letter+" 另存工程";
+      }
       box.querySelectorAll("[data-side]").forEach(b=>b.setAttribute("aria-pressed",+b.dataset.side===side));
       size();show();origin=performance.now()-at*1000/fps;
     };
@@ -1290,13 +1499,22 @@
       pause();resize.disconnect();viewer.close();box.close();box.remove();compare=null;
     };
     compare={close,pause};
+    if(pair){
+      const choose=action=>{
+        const id=cut().trial.id;
+        close();
+        run("正在打开方案…",()=>useTrial(action,id));
+      };
+      pick(".ed-pair-resume").onclick=()=>choose("trial-resume");
+      pick(".ed-pair-branch").onclick=()=>choose("trial-branch");
+    }
     pick(".ed-close").onclick=pick(".ed-return").onclick=close;
     box.oncancel=e=>{e.preventDefault();close();};
-    setSide(1);
+    setSide(side);
   }
   function fields(){
     const pane=$("#ed-fields");
-    $$(".ed-inspector .ed-tabs button").forEach(b=>b.classList.toggle("active",b.dataset.ed===tab));
+    $$(".ed-inspector .ed-tabs button").forEach(b=>b.classList.toggle("active",b.dataset.ed===(tab==="trials"?"assistant":tab)));
     if(tab==="transcript"){
       pane.innerHTML=linePanel();
       listLines();
@@ -1305,6 +1523,7 @@
       pane.innerHTML=footagePanel();updateFootage();
     }
     else if(tab==="assistant")pane.innerHTML=assistant();
+    else if(tab==="trials")pane.innerHTML=trialsPanel();
     else if(tab==="versions")pane.innerHTML=versionPanel();
     else if(tab==="marker"){
       const here=current(),m=here&&point(here.c,here.at);
@@ -1685,6 +1904,14 @@
     if(gen!==epoch||!project||!dialog.open)return;
     const pane=$("#ed-fields");
     pane.innerHTML=`<h3>本机导出 · v${revision}</h3><p class="ed-note">可继续剪辑或关闭窗口。结果保存在任务队列。</p>`;
+    if(targets.length>1&&results.every(r=>r.status==="fulfilled")){
+      const ids=results.map(r=>r.value.id).join(",");
+      const name=doc().title+" · v"+revision+" · "+targets.map(t=>aspect[t].split(" ")[1]).join("、");
+      pane.insertAdjacentHTML("beforeend",`<div class="ed-block ed-all-exports" data-export-name="${esc(name)}">
+        <button class="ed-go" data-handoff="zip" data-job="${ids}" disabled>等全部画幅完成后下载 ZIP</button>
+        <small>按画幅分目录，包含原始 MP4、主轨字幕（如有）、镜头表、核对单与工程引用。分享前请核对素材信息。</small>
+      </div>`);
+    }
     for(const [i,result] of results.entries()){
       const row=document.createElement("section");
       row.className="ed-block ed-export-row";
@@ -1720,6 +1947,14 @@
               <a class="ed-link" href="${src}" download="${esc(exportName(job))}.mp4">下载 MP4 ↓</a>${sidecars(job)}`:
              `<p class="ed-error">${esc(job.last_error||"请在任务队列中核对状态")}</p>`)+
             btn("to-task","查看任务",`data-id="${id}"`);
+          const all=$("#ed-fields .ed-all-exports button");
+          if(all){
+            const rows=Array.from(row.parentElement.querySelectorAll(".ed-export-row"));
+            if(rows.some(r=>r.querySelector(".ed-error")))all.textContent="部分画幅未完成，请分开下载";
+            else if(rows.every(r=>r.querySelector(".ed-link"))){
+              all.disabled=false;all.textContent=`下载全部 ${rows.length} 种画幅与交接文件 ZIP ↓`;
+            }
+          }
           await refreshTasks();
           return;
         }
@@ -1845,6 +2080,16 @@
       tab=a;fields();return;
     }
     switch(a){
+      case "trial-listen":{
+        const row=transcript()[+target.dataset.line-1];
+        stop();return play(row.end,row.start);
+      }
+      case "dialogue-prompt":return dialoguePrompt();
+      case "trials":return listTrials();
+      case "trial-pair":return compareTrials();
+      case "return-round":return returnRound(+target.dataset.round);
+      case "trial-resume":case "trial-branch":case "trial-compare":case "trial-delete":
+        return useTrial(a,target.closest("[data-trial]").dataset.trial);
       case "proof":return reuse.proof();
       case "evidence":return reuse.evidence(+target.dataset.line);
       case "assemble":{
@@ -1878,7 +2123,10 @@
         stop();return play(Math.min(total(),r.end+15),Math.max(0,r.start-15));
       }
       case "discard-prior":prior=[];proposal=null;fields();return;
-      case "refine":priorCount=proposal.count;prior=proposal.ops;question="";proposal=null;fields();$("#ed-question").focus();return;
+      case "refine":
+        priorCount=proposal.count;prior=proposal.ops;
+        priorRounds=proposal.rounds||[{prompt:question||proposal.summary,end:prior.length}];
+        question="";proposal=null;fields();$("#ed-question").focus();return;
       case "range-play":stop();return play(range().end,range().start);
       case "range-cut":case "range-keep":{
         const r=range();
@@ -2068,7 +2316,7 @@
           if(controller===current)controller=null;
         }
         if(gen!==epoch||!project||question!==prompt||model!==useModel||selected()!==n||at!==head)return;
-        history.push({prompt,summary:p.summary});history=history.slice(-8);
+        p.rounds=[...(prior.length?priorRounds:[]),{prompt,end:p.ops.length}];
         if(p.ops.length===1&&p.ops[0].op==="cut_words")p.at=p.ops[0].start;
         if(p.ops.length===1&&p.ops[0].op==="cut_phrases"){
           p.at=p.ops[0].cuts[0].start;
@@ -2084,7 +2332,7 @@
         const word=proposal.ops.length===1&&proposal.ops[0].op==="cut_words";
         const at=proposal.pool?proposal.ops[0].item.start:
           word?Math.max(0,proposal.ops[0].start-15):proposal.fromLines?Math.max(0,proposal.at-8):null;
-        return reviewCut({ops:proposal.ops},"试剪草稿",at);
+        return reviewCut({ops:proposal.ops},"试剪草稿",at,null,proposal.rounds?proposal.ops:null);
       }
       case "back-to-plan":return closeAudition();
       case "audition":case "accept-plan":case "apply-suggestion":
@@ -2112,6 +2360,7 @@
       if(!text){message("请填写标记内容。",true);return;}
       return run("正在保存标记…",()=>change([{op:"mark",clip:x.i+1,at:x.at,text}],{clip:x.i,at:head}));
     }
+    if(e.target.id==="ed-trial-form")run("正在本机保存试剪…",saveTrial);
     if(e.target.id==="ed-props")run("正在保存…",()=>props(e.target));
     if(e.target.id==="ed-line-form")run("正在保存字幕…",()=>saveLine(e.target));
     if(e.target.id==="ed-style-form")run("正在更新字幕…",()=>change([{op:"caption_style",style:readStyle(e.target)}],{tab:"transcript",at:head}));
@@ -2204,6 +2453,15 @@
       if(busy){el.checked=!el.checked;return;}
       return run("正在核对所选项…",()=>reviewChange(el));
     }
+    if(el.id==="ed-intent")$("#ed-duration-wrap").hidden=el.value!=="compact";
+    if(el.id==="ed-trial-a"||el.id==="ed-trial-b"){
+      const other=$(el.id==="ed-trial-a"?"#ed-trial-b":"#ed-trial-a");
+      if(other.value===el.value)other.value=Array.from(el.options).find(o=>o.defaultSelected).value;
+      for(const select of [el,other]){
+        const value=select.value;
+        for(const opt of select.options)opt.defaultSelected=opt.value===value;
+      }
+    }
     if(el.id==="ed-dialogue"){includeDialogue=el.checked;$("#ed-consent").checked=false;}
     if(el.id==="ed-quality"){
       stop();precise=el.value==="precise";showResult=precise&&!!previewUrl&&!dirty;
@@ -2226,6 +2484,7 @@
     if(el.id==="ed-padding")assembly.padding=Number(el.value);
   });
   dialog.addEventListener("keydown",e=>{
+    if(e.key==="Enter"&&e.target.id==="ed-question"&&(e.ctrlKey||e.metaKey)&&!e.isComposing){e.preventDefault();$('[data-ed="suggest"]')?.click();return;}
     if(e.key==="Enter"&&e.target.id==="ed-title"){e.preventDefault();e.target.blur();return;}
     if(!project||e.target.closest("#ed-audition,#ed-source,#ed-compare,#ed-voice,#ed-phrase,#ed-cleanup")||e.target.matches("input,textarea,select")||busy||e.altKey)return;
     const mod=e.ctrlKey||e.metaKey,key=e.key.toLowerCase();

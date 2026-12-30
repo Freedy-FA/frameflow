@@ -144,6 +144,24 @@ enum Timeline {
     Show {
         id: Option<uuid::Uuid>,
     },
+    /// List saved trials or inspect one trial, including its local dialogue.
+    Trials {
+        id: uuid::Uuid,
+        trial: Option<uuid::Uuid>,
+    },
+    /// Compare two saved cuts without editing the project or sending their prompts.
+    CompareTrials {
+        id: uuid::Uuid,
+        a: uuid::Uuid,
+        b: uuid::Uuid,
+    },
+    /// Store the proposal and prompts locally, without applying them.
+    SaveTrial {
+        id: uuid::Uuid,
+        revision: u64,
+        name: String,
+        file: PathBuf,
+    },
     /// Start a new project from a local video task.
     New {
         task: uuid::Uuid,
@@ -155,6 +173,9 @@ enum Timeline {
         id: uuid::Uuid,
         revision: u64,
         prompt: String,
+        /// Continue a proposal JSON from suggest or a compatible saved trial.
+        #[arg(long)]
+        prior: Option<PathBuf>,
         #[arg(long, default_value_t = 1)]
         clip: usize,
         #[arg(long, default_value_t = 0)]
@@ -258,10 +279,28 @@ enum Timeline {
     },
 }
 
+async fn read_trial(file: PathBuf, id: uuid::Uuid, revision: u64) -> Result<serde_json::Value> {
+    let text = tokio::fs::read_to_string(file).await?;
+    let p: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))?;
+    if p["project_id"] != json!(id) || p["revision"] != revision {
+        bail!("trial project or revision mismatch");
+    }
+    if !p["ops"].is_array() || !p["rounds"].is_array() {
+        bail!("expected a compatible proposal with operations and rounds");
+    }
+    Ok(p)
+}
+
 impl Timeline {
     async fn run(self, client: &FrameflowClient) -> Result<serde_json::Value> {
         match self {
             Self::Show { id } => client.timelines(id).await,
+            Self::Trials { id, trial } => client.trials(id,trial).await,
+            Self::CompareTrials { id, a, b } => client.compare_trials(id,a,b).await,
+            Self::SaveTrial {id,revision,name,file} => {
+                let p = read_trial(file,id,revision).await?;
+                client.save_trial(id,json!({"revision":revision,"name":name,"ops":p["ops"],"rounds":p["rounds"]})).await
+            }
             Self::SaveVersion { id, revision, name } => client.edit_timeline(id, json!({"revision":revision,"version":{"action":"save","name":name}})).await,
             Self::RestoreVersion { id, revision, saved_revision, dry_run } => client.edit_timeline(id, json!({"revision":revision,"version":{"action":"restore","revision":saved_revision},"dry_run":dry_run})).await,
             Self::New { task, original } => client.new_timeline(task, original).await,
@@ -278,6 +317,7 @@ impl Timeline {
                 id,
                 revision,
                 prompt,
+                prior,
                 clip,
                 playhead,
                 ripple,
@@ -290,16 +330,24 @@ impl Timeline {
                 fade,
                 backing,
                 gap,
-            } => client
+            } => {
+                let p=if let Some(file)=prior {read_trial(file,id,revision).await?}else{json!({"ops":[],"rounds":[]})};
+                let mut result=client
                 .suggest_edit(
                     id,
-                    json!({"revision":revision,"prompt":prompt,"clip":clip,"playhead":playhead,"ripple":ripple,
+                    json!({"revision":revision,"prompt":prompt,"prior":p["ops"],"clip":clip,"playhead":playhead,"ripple":ripple,
                         "accents":{"index":backing,"gap":gap},
                         "broll":(!material.is_empty()).then(||json!({"sources":material.iter().map(|id|json!({"material":id})).collect::<Vec<_>>(),
                             "lines":line,"inset":inset,"fade":fade})),
                         "silence":{"min_ms":min_ms,"edge_ms":edge_ms,"threshold_db":threshold_db}}),
                 )
-                .await,
+                .await?;
+                let mut rounds:Vec<serde_json::Value>=serde_json::from_value(p["rounds"].clone())?;
+                let end=result["ops"].as_array().map_or(0,Vec::len);
+                rounds.push(json!({"prompt":prompt,"end":end}));
+                result["rounds"]=json!(rounds);
+                Ok(result)
+            },
             Self::Apply {
                 id,
                 revision,

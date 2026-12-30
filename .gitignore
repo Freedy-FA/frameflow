@@ -1,4 +1,6 @@
 /target/
+/output/
+/tmp/
 /data/*
 !/data/.gitkeep
 .env

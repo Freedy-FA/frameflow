@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 from statistics import pstdev
 import sys
+import zipfile
 
 from playwright.sync_api import sync_playwright
 from editor_smoke import check, ff, server
@@ -87,7 +88,10 @@ def exercise(page, c, base, kit, root, old, reference, key):
     for path in sorted(source.glob("C*.mp4")):
         media = upload(c, base, path)
         if path.stem == answer:
-            post(c, api+"excerpts", media=media, start=start*30, end=(start+3)*30, note=label)
+            # X is too wide: the old first-five-seconds fallback dropped the result.
+            # Y marks just the result. Add two seconds of lead-in without rewriting it.
+            mark = post(c, api+"excerpts", media=media, start=(20 if key=="X" else 9)*30,
+                        end=(start+3)*30, note=label)
     el = page.locator
     def button(action):
         el(f'#timeline-editor [data-ed="{action}"]').first.click()
@@ -105,6 +109,25 @@ def exercise(page, c, base, kit, root, old, reference, key):
     el("#ep-video").select_option("material/"+video["material"])
     el("#ep-srt").set_input_files(source/"初稿.srt")
     el("#ep-rights").check()
+    if key=="X":
+        el("#ep-save-start summary").click()
+        el("#ep-start-name").fill("栖木清单 · 四段口播")
+        el("#ep-pin").click()
+        el("#ep-favorite option").nth(1).wait_for(state="attached")
+        assert len(c.get(api+"timelines").json())==1
+        el("#ep-close").click()
+        page.reload()
+        el("[data-start=episode]").click()
+        el("#ep-favorite").select_option(index=1)
+        el("#ep-version option[value='2']").wait_for(state="attached")
+        page.wait_for_function("()=>document.querySelector('#ep-version').value==='2'")
+        assert el("#ep-title").input_value()==el("#ep-video").input_value()==el("#ep-srt").input_value()==""
+        assert not el("#ep-rights").is_checked()
+        snap("start")
+        el("#ep-title").fill(name)
+        el("#ep-video").select_option("material/"+video["material"])
+        el("#ep-srt").set_input_files(source/"初稿.srt")
+        el("#ep-rights").check()
     el("#ep-submit").click()
     el("#ep-summary").wait_for()
     assert "8 句" in el("#ep-summary").inner_text()
@@ -138,6 +161,41 @@ def exercise(page, c, base, kit, root, old, reference, key):
     el('[data-ed=evidence][data-line="4"]').click()
     el("#ep-evidence video").first.wait_for()
     assert answer in el(".ep-options article").first.inner_text()
+    card=el(".ep-options article").first
+    use=card.locator("[data-use]")
+    if key=="X":
+        assert use.is_disabled()
+        card.locator("[data-align=end]").click()
+        assert card.locator("[data-in]").input_value()=="21"
+        card.locator("[data-accept]").check()
+        assert use.is_enabled()
+        card.locator("[data-in]").fill("19")
+        assert use.is_disabled() and not card.locator("[data-accept]").is_checked()
+        card.locator("[data-in]").fill("23")
+        card.locator("[data-accept]").check()
+    else:
+        card.locator(".ep-trim summary").click()
+        card.locator("[data-align=pad]").click()
+        assert card.locator("[data-in]").input_value()=="7"
+        card.locator("[data-out]").fill("9.5")
+        assert use.is_disabled()
+        card.locator("[data-out]").fill("10")
+    assert use.is_enabled() and "90 帧" in card.locator(".ep-used").inner_text()
+    page.set_viewport_size({"width":390,"height":840})
+    assert el("#ep-evidence").evaluate("d=>d.scrollWidth<=d.clientWidth+1 && d.querySelector('.ep-options').scrollWidth<=d.querySelector('.ep-options').clientWidth+1")
+    for selector in ["[data-play-range]", "[data-in]", "[data-out]", "[data-use]"]:
+        target=card.locator(selector)
+        target.scroll_into_view_if_needed()
+        assert target.evaluate("""el=>{const r=el.getBoundingClientRect();
+            return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight&&
+                el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}"""),selector
+    card.locator("[data-play-range]").scroll_into_view_if_needed()
+    snap("match-phone")
+    page.set_viewport_size({"width":1440,"height":960})
+    card.locator("[data-play-range]").click()
+    page.wait_for_function("t=>document.querySelector('#ep-evidence video').currentTime>t+0.15",arg=start)
+    page.wait_for_function("()=>document.querySelector('#ep-evidence video').paused",timeout=8000)
+    assert abs(card.locator("video").evaluate("v=>v.currentTime")-start-3)<0.05
     snap("match")
     el("[data-use]").first.click()
     button("compare-plan")
@@ -159,6 +217,7 @@ def exercise(page, c, base, kit, root, old, reference, key):
     p = c.get(url).json()
     expected = reference.strip().replace("待处理", label).replace("三条", count)
     assert p["timeline"]["layers"][0]["content"]["in_frame"] == start*30
+    assert mark in c.get(api+"excerpts").json()
     visible = dict(p["timeline"])
     assert visible.pop("terms") == [{"from":"栖目清单","to":"栖木清单"}]
     assert not any(w in json.dumps(visible,ensure_ascii=False) for w in ("待处理","三条","栖目"))
@@ -170,6 +229,18 @@ def exercise(page, c, base, kit, root, old, reference, key):
     snap("exports")
     tasks = el(".ed-export-row [data-ed=to-task]").evaluate_all("rows=>rows.map(r=>r.dataset.id)")
     assert len(tasks)==2 and c.get(url).json()==p
+    with page.expect_download() as event:
+        el(".ed-all-exports [data-handoff=zip]").click()
+    bundle=root/"checks"/f"{key}-handoff.zip"
+    event.value.save_as(bundle)
+    with zipfile.ZipFile(bundle) as z:
+        assert len(z.namelist())==10 and z.testzip() is None
+        for task in tasks:
+            render=c.get(base+"/api/tasks/"+task).json()
+            folder=render["edit"]["timeline"]["aspect"]+"/"
+            assert z.read(folder+"video.mp4")== (root/render["file_path"]).read_bytes()
+            assert json.loads(z.read(folder+"project.json"))==render["edit"]
+            assert z.read(folder+"subtitles.srt").decode("utf-8-sig").strip().replace("\r","")==expected
     assert c.get(api+"timelines/"+old["id"]).json()==old
     button("close")
     outputs = [verify_export(c, base, root, task, expected, p) for task in tasks]
@@ -212,6 +283,10 @@ def run(app, kit, root):
     with server(app, root, "./data") as (c, base):
         api = base+"/api/studio/"
         assert len(c.get(api+"timelines").json())==3 and len(c.get(api+"excerpts").json())==2
+        assert c.get(api+"episode-starts").json()[0]["setup"]["source"]["id"]==report["first"]
+        x,y=report["exercises"].values()
+        mixed=[x["outputs"][0]["task"],y["outputs"][1]["task"]]
+        assert c.post(api+"edits/handoff.zip",json={"tasks":mixed}).status_code==400
         for row in report["exercises"].values():
             assert c.get(api+"timelines/"+row["project"]).json()["revision"]==row["revision"]
     (root/"checks/verified.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")

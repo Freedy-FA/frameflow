@@ -140,6 +140,36 @@ SRT 使用 UTF-8，可带 BOM。时间四舍五入到 30 fps，结束帧不包�
 
 可切换到已配置的文本模型，每次需确认发送范围。服务会发送要求、画幅、播放头、所选片段编号和主轨参数（含字幕），不自动附带媒体文件、工程标题、素材编号、路径或密钥。请勿在要求或字幕中填写敏感信息。模型只能提出受限的结构化操作，不能替换素材、调用命令、直接写入工程或发布。
 
+### 按台词和时长多轮试剪
+
+有文字稿后，打开「剪辑助手 → 按台词或时长试剪」填写需求，也可直接输入下表中的本机指令。按 Ctrl+Enter 或点「生成剪辑建议」。离线模式依据已有字幕定位，不会调用语音识别或外部模型。
+
+| 本机指令 | 试剪结果 |
+| --- | --- |
+| `压缩到30秒，必留「灯塔」` | 先选全部含「灯塔」的句子，再按剩余时长搭配其他整句，按原顺序紧剪 |
+| `只保留包含「灯塔」的句子` | 仅保留命中台词和对应音画，按时间排序 |
+| `剪掉提到「广告」的句子` | 移除命中整句的音画，可逐句试听、取消 |
+| `把「灯塔」这句放到开头` | 只移动这一句，其余镜头、空镜和停顿都保留，主轨总帧数不变 |
+| `把第2句移到结尾` | 按当前草稿中的编号移动，可用于同词出现多次的情况 |
+
+按字幕原文连续匹配，英文忽略大小写。移句时匹配到多句会提示改用序号。目标上限为 1–1800 秒，必须短于当前主轨。可以省略必留词，也可写 `压缩到30秒，必留「海面」、「灯塔」`。多个关键词取并集，任一关键词未找到或必留句已超时，会提示修改要求。选句前跳过重复文本和单独的常见语气词，必留句除外。程序以 30 fps 整帧计算，在上限内尽量填满可用时长。它不判断内容重要性，请回听语意和停顿。
+
+单独生成按原顺序的紧剪建议时，勾选表示**保留**。可听每句原声，再手动增减句子。手动调整会更新时长，也可能超过最初的目标。对包含组片或移句的建议，若能确定每句的原始位置，「即时对比」会按台词对齐，切换 A/B 可回听同一句；其余情况按界面提示定位。
+
+点「继续调整」，再输入下一轮要求，例如 `把「灯塔」这句放到开头` 和 `金色字幕`。后续轮次在前一轮已勾选的剪法上运行。可在「本次对话」中回到某轮，重新分支。点「应用全部」才会写入工程，整组只占一步撤销。
+
+- 展开「保存试剪方案」，命名后保存到本机。可在「剪辑助手 → 试剪方案」继续、对比、另存工程或移除。未主动保存的要求会在关闭编辑器时丢失。
+- 每个工程最多保存 12 份方案，合计 16 MiB，存放在数据目录的 `timelines/trials/<工程编号>.json`。方案包含每轮要求原文、操作和剪前时间线，引用本机素材，不包含模型凭据。请勿在要求中填写敏感信息。工程 JSON、成片和交接文件不附带试剪对话。
+- 保存和打开方案都不会改变原工程的版本号，恢复时不会重发模型请求。原时间线已改变时，可对比或另存为独立工程。只有剪前内容一致时，才可继续套用操作。跨窗口应用仍须匹配最新版本号。
+
+### 直接对比两套方案
+
+1. 在同一工程中保存至少两套有画面的试剪方案。进入「剪辑助手 → 试剪方案」，选择 A 和 B，点「对比两套方案」。要单独与正在编辑的工程对照，可点各自卡片上的「与当前对比」。
+2. 台词表按剪前的句子编号排列。点 A 或 B 的时间码跳到这版的对应位置，按空格播放。播放到两版共有的台词时，按 `A` 或 `B` 可以从目标版本的同句开头回听。单边独有的句子和无字幕区间按时间码切换，超出短版时长时停在最后一帧。
+3. 点「继续试剪」可回到当前选中方案的对话，检查后再应用。原工程已经改变时，仍可点「另存工程」独立修改对应版本。对比本身只读取本机数据，不提交剪辑、不调用模型，也不占用撤销记录。
+
+两版剪前时间线相同时，Rust 在重放操作时追踪每句来源。组片、移句、剪词或改字后，表中 A、B 的数字是各自成片里的句序。相同原句重复使用时按出现次序配对，多出的一次单独列出。同文但来源不同的句子会分开显示。台词表只列出至少一版保留的字幕，未保留字幕不一定意味着音画被剪掉。遇到不同的剪前时间线、重新导入字幕、拆分合并台词等无法对应的情况，对比窗口会提示按时间码切换。
+
 ## 预览、导出与备份
 
 「同时导出其他画幅」会从同一版另建导出任务，当前画布与历史保持不变。额外画幅的快照中 `source_aspect` 记录原画幅，`timeline.aspect` 是实际导出的画幅。任务卡和导出结果里的「交接文件」始终对应时间线 MP4。详见[本地交接和复核方法](EPISODES.md)。
@@ -169,6 +199,21 @@ $p = & $cli timeline apply $p.id $p.revision proposal.json | ConvertFrom-Json
 # 确认拥有素材使用权后导出
 & $cli timeline export $p.id $p.revision --rights-confirmed
 ~~~
+
+CLI 可将上一轮建议传给 `--prior`。下例需要文字稿含有「灯塔」，原片长于 30 秒。第二轮的序号按第一轮的剪法计算。
+
+~~~powershell
+& $cli timeline suggest $p.id $p.revision '压缩到30秒，必留「灯塔」' --ripple | Out-File -Encoding utf8 first.json
+& $cli timeline suggest $p.id $p.revision '金色字幕' --prior first.json | Out-File -Encoding utf8 second.json
+$trial = & $cli timeline save-trial $p.id $p.revision '灯塔短版' second.json | ConvertFrom-Json
+& $cli timeline trials $p.id
+& $cli timeline trials $p.id $trial.id | Out-File -Encoding utf8 saved.json
+& $cli timeline apply $p.id $p.revision saved.json --dry-run
+~~~
+
+MCP 的 `read_edit_trials` 传工程 `id` 列出方案，加 `trial` 读取一份。`save_edit_trial` 接受 `id,revision,name,ops,rounds`。每一轮的 `prompt` 为原文，`end` 是该轮结束时的累计操作数。请先检查要求原文再保存。普通 `suggest_edit` 仅给出建议。
+
+比较两套已保存方案可用 `frameflow timeline compare-trials <工程编号> <方案A编号> <方案B编号>` 或 MCP 的 `compare_edit_trials`，参数为 `id,a,b`。结果中的 `a`、`b` 包含可播放的剪辑和文字稿，不含对话原文。`alignment=source` 时，`rows` 按原句 `source` 和出现次数 `occurrence` 配对，`a`、`b` 从 1 开始，`null` 表示该版缺少这次台词。其他情况下 `rows` 为空，`different_base` 表示剪前版本不同，`untracked` 表示无法追溯，`no_dialogue` 表示两版均无台词。
 
 `timeline undo` 和 `timeline redo` 都需要工程编号和当前版本号。MCP 对应工具为 `list_timelines`、`create_timeline`、`get_timeline`、`suggest_edit`、`transcribe_timeline`、`edit_timeline`、`export_timeline`。CLI 与 MCP 的建议命令使用本地解析。导出返回任务编号，用 `get_task` 查询成片。
 
@@ -205,6 +250,9 @@ $p = & $cli timeline apply $p.id $p.revision proposal.json | ConvertFrom-Json
 | `POST /timelines` | `kind` 支持 `blank`、`task`、`storyboard`、`import` |
 | `POST /timeline-source`、`POST /timeline-source/scenes` | 前者查询本机素材，后者用 `media`、`start`、`end` 和可选 `threshold`、`minimum` 识别原片切点 |
 | `POST /timelines/{id}` | 提交 `revision` 和 `ops`，可加 `dry_run: true`。撤销或重做使用 `history` 替代 `ops` |
+| `GET /timelines/{id}/trials`、`POST /timelines/{id}/trials` | 列出方案或提交 `revision,name,ops,rounds` 保存新方案 |
+| `GET /timelines/{id}/trials/{trial}`、`DELETE /timelines/{id}/trials/{trial}` | 查看或移除方案。`trial.compatible` 为假时仍有 `preview`，`ops` 为 `null` |
+| `GET /timelines/{id}/trials/{a}/compare/{b}` | 只读对比两份不同的试剪方案，返回两版预览、台词对应关系和工程版本号 |
 | `POST /timelines/{id}/suggest` | 传 `revision`、`clip`、`playhead` 和 `prompt` 获取建议 |
 | `POST /timelines/{id}/transcribe` | 传 `revision` 和 `language`（`zh`、`en`、`auto`），返回本机识别提案和逐句时间，无写入 |
 | `POST /timelines/{id}/preview` | 传 `revision` 预览已保存版本，附加 `ops` 则预览建议，返回 MP4 |
@@ -225,7 +273,7 @@ $p = & $cli timeline apply $p.id $p.revision proposal.json | ConvertFrom-Json
 | `excise` | `ranges` 是多个 `{start,end}`，全部按剪前帧位计算。`ripple:true` 联动未锁定的附加片段，接口默认关闭 |
 | `assemble` | `lines:[3,1,3]` 按指定顺序组片。`padding` 为每侧留白帧数 0–60。`ripple` 与剪除含义相同 |
 | `cut_words` | `line` 从 1 起算。`from` 与 `to` 是句内从 0 起算的 Unicode 标量位置，`start` 与 `end` 是主轨绝对帧。两个区间都不含终点。可选 `ripple:true`。先用 `dry_run:true` 核对结果 |
-| `cut_phrases` | `cuts` 数组中的每项包含 `line,from,to,start,end`，与 `cut_words` 口径相同，均基于原稿。联动参数 `ripple` 放在数组外 |
+| `move_line` | 用 `line` 指定台词。`to_end:false` 移到片头，`true` 移到片尾。`ripple:true` 联动未锁定的附加片段，不改变总帧数 |
 | `highlights` | 指定 `line` 和按时序排列的 `words` 数组。每项为 `{from,to,start,end}`，使用绝对帧。空数组清除该句高亮。`transcript` 返回绝对帧，工程内部 `clips[].cues[].words` 以片段起点为 0 |
 | `cut_phrases` | `cuts` 可包含 1–120 个 `{line,from,to,start,end}`，位置均按剪前版本计算。可选 `ripple:true`。MCP 的 `inspect_cleanup` 会返回已定位的剪词操作，将非空 `ops` 与同一版 `revision` 传给 `edit_timeline`，先用 `dry_run:true` 预览 |
 | `split_line`、`merge_lines` | `line` 是句号。分句另传绝对帧 `at` 和断开前的 Unicode 标量数量 `offset`，合并将指定句接到下一句之前 |

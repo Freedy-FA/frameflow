@@ -4,6 +4,7 @@ mod assistant;
 mod broll;
 mod captions;
 mod cleanup;
+mod dialogue;
 mod episode;
 mod excerpts;
 pub(crate) mod handoff;
@@ -17,6 +18,7 @@ mod speech;
 #[cfg(test)]
 mod tests;
 mod timeline;
+mod trials;
 
 use crate::{
     AppState,
@@ -79,6 +81,7 @@ pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .merge(episode::routes())
         .merge(excerpts::routes())
+        .merge(trials::routes())
         .route("/timelines", get(list).post(create))
         .route("/timeline-source", post(source))
         .route("/timeline-source/scenes", post(scenes))
@@ -97,6 +100,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/timelines/{id}/transcript.srt", get(transcript_srt))
         .route("/edits/{id}", get(progress).post(cancel))
         .route("/edits/{id}/handoff/{name}", get(handoff::download))
+        .route("/edits/handoff.zip", post(handoff::bundle))
         .layer(Extension(Editor {
             cache: Cache::default(),
             writes: Default::default(),
@@ -579,14 +583,16 @@ async fn music(
     request: axum::extract::Request,
 ) -> std::result::Result<Response, Error> {
     let p = load(&s, id, None).await?;
+    let referenced = |t: &Timeline| {
+        t.layers
+            .iter()
+            .any(|l| l.content.media() == Some(Media::Music(music)))
+            || t.clips.iter().any(|c| c.audio().0 == Media::Music(music))
+    };
     if !std::iter::once(&p.timeline)
         .chain(p.versions.iter().map(|v| &v.timeline))
-        .any(|t| {
-            t.layers
-                .iter()
-                .any(|l| l.content.media() == Some(Media::Music(music)))
-                || t.clips.iter().any(|c| c.audio().0 == Media::Music(music))
-        })
+        .any(referenced)
+        && !trials::references(&s, id, referenced).await?
     {
         return Ok(StatusCode::NOT_FOUND.into_response());
     }

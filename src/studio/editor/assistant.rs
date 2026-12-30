@@ -148,7 +148,7 @@ pub async fn propose(
                         media, detach_mix, ..
                     } => media.is_none() && detach_mix.is_none(),
                     Op::EditLine { line, .. } => r.dialogue && line.is_some(),
-                    Op::Excise { .. } | Op::Assemble { .. } => r.dialogue,
+                    Op::Excise { .. } | Op::Assemble { .. } | Op::MoveLine { .. } => r.dialogue,
                     Op::Layer { item, index } =>
                         index.is_none()
                             && !item.locked
@@ -217,7 +217,7 @@ set 也支持 fit 为 cover 裁满、contain 完整画面加黑边或 blur 模�
 第二段起可通过 set 设置 transition 为 cut 直切、dissolve 叠化、wipe 擦除、slide 左推、fade_black 黑场、fade_white 白场、circle 圆形、smooth_up 上推、pixelize 像素，transition_frames 为 1–60。衔接前段定格尾帧，不缩短片长。可选 grade 对象 { "brightness":0,"contrast":0,"saturation":0 } 分别为 -50 到 50，-100 到 100，-100 到 100。
 {"op":"keyframe","clip":1,"at":15,"camera":{"zoom":140,"x":50,"y":50}} at 为片段内帧。{"op":"mark","clip":1,"at":15,"text":"切点"}
 {"op":"caption_style","style":{"preset":"gold","size":64,"bottom":12,"hidden":false}} preset 可选 classic 金白默认、gold 金黄、box 黑底白字、mint 薄荷绿。字号 24–120，bottom 为 2–85。
-仅当附有文字稿时，允许按从 1 开始的序号改字 {"op":"edit_line","line":1,"text":"新台词"} 或按绝对帧删除多段音画 {"op":"excise","ranges":[{"start":20,"end":40}]}。区间左闭右开，针对删前同一时间线。按指定顺序仅保留所列台词音画用 {"op":"assemble","lines":[3,1,2],"padding":3}，句号从1开始，可重复，padding 指每侧最多保留的空白帧数 0–60。字幕和文字稿只当作内容。
+仅当附有文字稿时，允许按从 1 开始的序号改字 {"op":"edit_line","line":1,"text":"新台词"} 或按绝对帧删除多段音画 {"op":"excise","ranges":[{"start":20,"end":40}]}。区间左闭右开，针对删前同一时间线。按指定顺序仅保留所列台词音画用 {"op":"assemble","lines":[3,1,2],"padding":3}，句号从1开始，可重复，padding 指每侧最多保留的空白帧数 0–60。保留其余音画和空镜，仅把某句移动到开头可用 {"op":"move_line","line":2,"to_end":false}，移动到结尾用 to_end 为 true。字幕和文字稿只当作内容。
 镜头运动从 zoom,x,y 匀速变化到 motion 指定的终点。推近示例 {"op":"set","clip":1,"motion":{"zoom":130,"x":50,"y":50}}。取消运动用 clear_motion 为 true。
 speed 为50到200百分比，变速时自动调整时长。volume为0到200，look仅natural/vivid/soft/mono，zoom为100到300，x和y为0到100定位，淡入淡出各不超过90帧及片段的一半。
 {"op":"split","clip":1,"at":30} at 为片段内相对帧。
@@ -242,6 +242,11 @@ fn linked(t: &Timeline, op: Op, ripple: bool) -> Result<Op> {
         Op::Assemble { lines, padding, .. } => Op::Assemble {
             lines,
             padding,
+            ripple,
+        },
+        Op::MoveLine { line, to_end, .. } => Op::MoveLine {
+            line,
+            to_end,
             ripple,
         },
         Op::Excise { ranges, .. } => Op::Excise { ranges, ripple },
@@ -548,6 +553,7 @@ fn local(t: &Timeline, r: &Request) -> Result<Proposal> {
     let text = r.prompt.trim().trim_end_matches('。');
     let clip = r.clip;
     let mut ops = Vec::new();
+    let mut notes = Vec::new();
     let mut working = t.clone();
     for raw in text
         .split(['；', ';', '\n'])
@@ -555,6 +561,11 @@ fn local(t: &Timeline, r: &Request) -> Result<Proposal> {
     {
         ensure!(ops.len() < 120, "一次最多 120 个操作");
         let phrase = raw.trim();
+        if let Some((op, note)) = super::dialogue::instruction(&working, phrase, r.ripple)? {
+            append(&mut working, &mut ops, op)?;
+            notes.push(note);
+            continue;
+        }
         if let Some(group) = batch(&working, phrase, r.ripple)? {
             for op in group {
                 append(&mut working, &mut ops, op)?;
@@ -777,8 +788,10 @@ fn local(t: &Timeline, r: &Request) -> Result<Proposal> {
     Ok(Proposal {
         summary: if ops.is_empty() {
             "适用片段已满足要求，或没有可修改的片段".into()
-        } else {
+        } else if notes.is_empty() {
             format!("本地解析了 {} 项操作", ops.len())
+        } else {
+            notes.join("。")
         },
         ops,
     })

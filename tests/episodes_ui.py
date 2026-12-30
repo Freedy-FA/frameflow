@@ -3,6 +3,7 @@ from pathlib import Path
 import os
 import sys
 import tempfile
+import zipfile
 
 from playwright.sync_api import sync_playwright
 from editor_smoke import fixtures, server
@@ -146,6 +147,15 @@ def run(root,c,base):
             el("#ep-intro").wait_for()
             assert el("#ep-version").input_value()=="5"
             assert el("#ep-title").input_value()==""
+            el("#ep-aspect").select_option("vertical")
+            el("#ep-pacing").select_option("sentences")
+            el("#ep-intro").select_option("1")
+            el("#ep-sound").check()
+            el("#ep-terms").uncheck()
+            el("#ep-save-start summary").click()
+            el("#ep-start-name").fill("每周开场")
+            el("#ep-pin").click()
+            el("#ep-favorite option").nth(1).wait_for(state="attached")
             el("#ep-close").click()
             button("deliver")
             assert el(".ed-preflight [data-line='3']").count()==1
@@ -172,6 +182,12 @@ def run(root,c,base):
             assert active()["revision"]==10 and active()["timeline"]["aspect"]=="square"
             assert "方形" in el(".ed-export-row .ed-link").nth(0).get_attribute("download")
             assert "竖屏" in el(".ed-export-row .ed-link").nth(1).get_attribute("download")
+            with page.expect_download() as all_files:
+                el(".ed-all-exports [data-handoff=zip]").click()
+            assert "方形、竖屏.zip" in all_files.value.suggested_filename
+            with zipfile.ZipFile(all_files.value.path()) as z:
+                assert z.testzip() is None and len(z.namelist())==10
+                assert z.read("square/subtitles.srt")==z.read("vertical/subtitles.srt")
             el(".ed-export-row summary").nth(1).click()
             with page.expect_download() as event:
                 el('.ed-export-row [data-handoff="subtitles.srt"]').nth(1).click()
@@ -181,6 +197,12 @@ def run(root,c,base):
             task=el(".ed-export-row [data-ed=to-task]").nth(1).get_attribute("data-id")
             old_url=base+"/api/studio/timelines/"+active()["id"]
             button("close")
+            el(f'[data-task="{task}"] .ed-handoff summary').click()
+            with page.expect_download() as one:
+                el(f'[data-task="{task}"] [data-handoff=zip]').click()
+            with zipfile.ZipFile(one.value.path()) as z:
+                assert z.testzip() is None and len(z.namelist())==5
+                assert z.read("vertical/subtitles.srt")==event.value.path().read_bytes()
             el(f'[data-task="{task}"] [data-action=next-episode]').click()
             el("#ep-intro").wait_for()
             assert el("#ep-base").input_value()=="export/"+task
@@ -216,6 +238,27 @@ def run(root,c,base):
             assert el("#ep-srt").input_value().endswith("new.srt")
             assert el("#ep-title").input_value()=="本期另存练习"
             assert len(c.get(base+"/api/studio/timelines").json())==count+1
+            # A named version survives unrelated changes. Only settings may be reused.
+            el("#ep-favorite").select_option(index=1)
+            page.wait_for_function("()=>document.querySelector('#ep-version').value==='5'")
+            assert el("#ep-srt").input_value().endswith("new.srt") and el("#ep-rights").is_checked()
+            assert el("#ep-title").input_value()=="本期另存练习"
+            assert el("#ep-pacing").input_value()=="sentences" and el("#ep-intro").input_value()=="1"
+            assert not el("#ep-terms").is_checked() and not el("#ep-sound").is_checked()
+            assert el("#ep-aspect").input_value()=="vertical"
+            el("#ep-submit").click()
+            el("#ep-summary").wait_for()
+            assert "核对版" in el("#ep-summary").inner_text()
+            el("#ep-back").click()
+            post(c,old_url,revision=12,version=dict(action="forget",revision=5))
+            el("#ep-submit").click()
+            el("#ep-refresh").click()
+            el("#new-episode [role=status]").filter(has_text="已移除").wait_for()
+            assert el("#ep-submit").is_disabled()
+            assert el("#ep-srt").input_value().endswith("new.srt") and el("#ep-title").input_value()=="本期另存练习"
+            el("#ep-remove").click()
+            el("#ep-starts").wait_for(state="hidden")
+            assert c.get(old_url).json()["revision"]==13
             el("#ep-close").click()
             assert c.get(before).json()==old
             el("[data-start=example]").click()
