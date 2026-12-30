@@ -1,3 +1,12 @@
+const USER_AGENT: &str = concat!(
+    env!("CARGO_PKG_NAME"),
+    "/",
+    env!("CARGO_PKG_VERSION"),
+    " (+",
+    env!("CARGO_PKG_REPOSITORY"),
+    ")"
+);
+
 mod analysis;
 mod api;
 mod audio;
@@ -21,15 +30,14 @@ use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
 #[derive(Clone)]
-pub struct AppState {
+pub(crate) struct AppState {
     pub config: Arc<config::Config>,
     pub store: store::TaskStore,
     pub(crate) publisher: Arc<studio::Publisher>,
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
-    dotenvy::dotenv().ok();
+/// Run the local frameflow HTTP service until the process shuts down.
+pub async fn serve() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
@@ -45,7 +53,7 @@ async fn main() -> anyhow::Result<()> {
     let address = SocketAddr::from(([127, 0, 0, 1], port));
     let listener = TcpListener::bind(address)
         .await
-        .with_context(|| format!("bind local workbench at http://{address}"))?;
+        .with_context(|| format!("bind frameflow at http://{address}"))?;
     let store = store::TaskStore::load(config.data_dir.join("tasks.json")).await?;
     for mut task in store.list().await {
         if task.stage == models::Stage::Distributing || studio::has_unfinished_deliveries(&task) {
@@ -74,10 +82,10 @@ async fn main() -> anyhow::Result<()> {
     };
 
     let app: Router = api::router(state);
-    tracing::info!(url = %format!("http://{address}"), "video workbench is ready");
-    println!("Video Workbench is ready: http://{address}");
+    tracing::info!(url = %format!("http://{address}"), "frameflow is ready");
+    println!("frameflow is ready: http://{address}");
     axum::serve(listener, app)
         .await
-        .context("serve local workbench")?;
+        .context("serve frameflow")?;
     Ok(())
 }

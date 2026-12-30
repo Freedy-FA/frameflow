@@ -1,4 +1,4 @@
-/* Editing surface shares Frameflow's paper, charcoal, lime and lilac palette. */
+/* Editing surface shares frameflow's paper, charcoal, lime and lilac palette. */
 body:has(#timeline-editor[open]){overflow:hidden}
 #timeline-editor{--ed-line:#dedfd5;--ed-paper:#f5f5ef;--ed-ink:#23271f;--ed-dim:#686e62;--ed-deep:#28372c;--ed-mint:#c7f06c;width:min(1740px,97vw);max-width:100vw;height:min(1160px,96dvh);max-height:100dvh;margin:auto;padding:0;border:1px solid #d7dacf;box-shadow:0 22px 95px #1c211c4a;border-radius:18px;background:var(--ed-paper);color:var(--ed-ink);overflow:hidden;font:13px/1.5 var(--sans)}
 #timeline-editor::backdrop{background:#141b19aa;backdrop-filter:blur(5px)}

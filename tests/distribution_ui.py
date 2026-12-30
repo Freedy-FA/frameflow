@@ -26,7 +26,7 @@ def check(exe, root, output):
     client.headers.update({"X-Frameflow": "studio"})
     disabled = root / "fixture.txt"
     disabled.write_text("no executable")
-    env = dict(os.environ, FRAMEFLOW_PORT=str(port), VIDEO_WORKBENCH_DATA=str(root),
+    env = dict(os.environ, FRAMEFLOW_PORT=str(port), FRAMEFLOW_DATA=str(root),
                FRAMEFLOW_PUBLISH_BROWSER=str(disabled))
     def start():
         proc = subprocess.Popen([str(exe)], cwd=root, env=env, stdout=subprocess.DEVNULL)

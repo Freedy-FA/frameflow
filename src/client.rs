@@ -368,14 +368,14 @@ impl FrameflowClient {
 
     async fn read_json(&self, response: reqwest::Response) -> Result<Value> {
         let status = response.status();
-        let body = response.text().await.context("read Frameflow response")?;
+        let body = response.text().await.context("read frameflow response")?;
         let value = serde_json::from_str::<Value>(&body)
             .unwrap_or_else(|_| json!({ "error": body.trim() }));
         if !status.is_success() {
             let message = value
                 .get("error")
                 .and_then(Value::as_str)
-                .unwrap_or("Frameflow request failed");
+                .unwrap_or("frameflow request failed");
             bail!("HTTP {}: {message}", status.as_u16());
         }
         Ok(value)

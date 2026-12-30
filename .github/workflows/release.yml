@@ -36,7 +36,7 @@ jobs:
         shell: bash
         run: |
           version=$(./target/release/frameflow --version | cut -d ' ' -f 2 | tr -d '\r')
-          folder="Frameflow-v$version-${{ matrix.platform }}"
+          folder="frameflow-v$version-${{ matrix.platform }}"
           mkdir "$folder" dist smoke
           cp README.md LICENSE .env.example "$folder/"
           mkdir "$folder/docs"
@@ -44,9 +44,9 @@ jobs:
           ext=""
           if [[ "$RUNNER_OS" == Windows ]]; then
             ext=".exe"
-            cp "启动AI工作台.cmd" "启动Frameflow.cmd" "$folder/"
+            cp "启动AI工作台.cmd" "启动frameflow.cmd" "$folder/"
           fi
-          for bin in video-workbench frameflow frameflow-mcp; do
+          for bin in frameflow frameflow-mcp; do
             cp "target/release/$bin$ext" "$folder/"
           done
           if [[ "$RUNNER_OS" == Windows ]]; then
@@ -57,11 +57,11 @@ jobs:
             tar -xzf "dist/$folder.tar.gz" -C smoke
           fi
           cd "smoke/$folder"
-          ./video-workbench &
+          ./frameflow serve &
           server=$!
           trap 'kill "$server" || true' EXIT
           curl --retry 8 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8787/ -o index.html
-          grep -q Frameflow index.html
+          grep -q '<title>frameflow ' index.html
           grep -q 'assets/editor.js' index.html
           grep -q 'assets/rhythm.js' index.html
           grep -q 'assets/distribution.js' index.html

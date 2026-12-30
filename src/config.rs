@@ -11,7 +11,9 @@ pub struct Config {
 impl Config {
     pub fn from_env() -> anyhow::Result<Self> {
         let data_dir = PathBuf::from(
-            std::env::var("VIDEO_WORKBENCH_DATA").unwrap_or_else(|_| "./data".to_owned()),
+            std::env::var_os("FRAMEFLOW_DATA")
+                .or_else(|| std::env::var_os("VIDEO_WORKBENCH_DATA"))
+                .unwrap_or_else(|| "./data".into()),
         );
         let upload_max_mib = std::env::var("UPLOAD_MAX_MIB")
             .ok()

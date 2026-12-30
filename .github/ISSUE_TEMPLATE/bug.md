@@ -6,7 +6,7 @@ labels: bug
 
 ### 使用环境
 
-<!-- 操作系统、浏览器或 CLI / MCP 客户端、Frameflow 版本或提交号。处理视频时也请提供 FFmpeg 版本。 -->
+<!-- 操作系统、浏览器或 CLI / MCP 客户端、frameflow 版本或提交号。处理视频时也请提供 FFmpeg 版本。 -->
 
 ### 复现步骤
 

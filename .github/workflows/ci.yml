@@ -46,19 +46,20 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-cjk python3-requests python3-jsonschema
           cargo build --locked --bins
-          /usr/bin/python3 tests/analysis_revision.py target/debug/video-workbench
-          /usr/bin/python3 tests/editor_smoke.py target/debug/video-workbench
-          /usr/bin/python3 tests/episodes.py target/debug/video-workbench
-          /usr/bin/python3 tests/editor_precision.py target/debug/video-workbench
-          /usr/bin/python3 tests/editor_story.py target/debug/video-workbench
-          /usr/bin/python3 tests/editor_motion.py target/debug/video-workbench
-          /usr/bin/python3 tests/editor_cutaways.py target/debug/video-workbench
-          /usr/bin/python3 tests/editor_phrase.py target/debug/video-workbench
-          /usr/bin/python3 tests/editor_cleanup.py target/debug/video-workbench
-          /usr/bin/python3 tests/editor_highlights.py target/debug/video-workbench
-          /usr/bin/python3 tests/editor_trials.py target/debug/video-workbench
-          /usr/bin/python3 tests/editor_groups.py target/debug/video-workbench
-          /usr/bin/python3 tests/studio_smoke.py target/debug/video-workbench
+          /usr/bin/python3 tests/entrypoint.py target/debug/frameflow
+          /usr/bin/python3 tests/analysis_revision.py target/debug/frameflow
+          /usr/bin/python3 tests/editor_smoke.py target/debug/frameflow
+          /usr/bin/python3 tests/episodes.py target/debug/frameflow
+          /usr/bin/python3 tests/editor_precision.py target/debug/frameflow
+          /usr/bin/python3 tests/editor_story.py target/debug/frameflow
+          /usr/bin/python3 tests/editor_motion.py target/debug/frameflow
+          /usr/bin/python3 tests/editor_cutaways.py target/debug/frameflow
+          /usr/bin/python3 tests/editor_phrase.py target/debug/frameflow
+          /usr/bin/python3 tests/editor_cleanup.py target/debug/frameflow
+          /usr/bin/python3 tests/editor_highlights.py target/debug/frameflow
+          /usr/bin/python3 tests/editor_trials.py target/debug/frameflow
+          /usr/bin/python3 tests/editor_groups.py target/debug/frameflow
+          /usr/bin/python3 tests/studio_smoke.py target/debug/frameflow
       - name: Test publication forms on a loopback fixture
         if: runner.os == 'Windows'
-        run: cargo test --locked --bin video-workbench isolated_browser -- --ignored --nocapture
+        run: cargo test --locked --lib isolated_browser -- --ignored --nocapture

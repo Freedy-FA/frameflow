@@ -1,4 +1,4 @@
-# Frameflow 开发与接入
+# frameflow 开发与接入
 
 [返回首页](../README.md) · [时间线操作](TIMELINE.md#cli-与-mcp) · [分发接口](DISTRIBUTION.md#cli-和-mcp)
 
@@ -10,7 +10,7 @@
 
 | 变量 | 默认值 | 用途 |
 | --- | --- | --- |
-| `VIDEO_WORKBENCH_DATA` | `./data` | 服务的媒体、任务、工程和配置。不同服务实例请使用独立目录 |
+| `FRAMEFLOW_DATA` | `./data` | 服务的媒体、任务、工程和配置。不同服务实例请使用独立目录 |
 | `FRAMEFLOW_PORT` | `8787` | HTTP 服务端口。服务绑定 `127.0.0.1` |
 | `FRAMEFLOW_URL` | `http://127.0.0.1:8787` | CLI 和 MCP 连接的地址。单次 CLI 调用也可在子命令前指定 `--server` |
 | `FFMPEG_COMMAND`、`FFPROBE_COMMAND` | `ffmpeg`、`ffprobe` | 对应的可执行文件名或绝对路径 |
@@ -19,11 +19,15 @@
 | `FRAMEFLOW_PUBLISH_BROWSER` | 自动发现 | 分发所用的 Chrome、Edge 或 Chromium 路径 |
 | `PEXELS_API_KEY` | 空 | 可选的 Pexels 视频搜索密钥，仅供本机服务读取 |
 
-Windows 的 `启动AI工作台.cmd` 使用 `8788` 和 `data/ai-studio`。启动脚本可能会复用已运行的服务或已有的二进制文件。调试源码时，建议直接用 `cargo run --locked --bin video-workbench`，确认终端输出的地址和数据目录。不要公开私有模型配置、浏览器账号目录或 `.env`。
+旧配置中的 `VIDEO_WORKBENCH_DATA` 仍可使用。两者同时设置时优先读取 `FRAMEFLOW_DATA`，已有工程无需迁移。
+
+Windows 的 `启动AI工作台.cmd` 使用 `8788` 和 `data/ai-studio`。启动脚本可能会复用已运行的服务或已有的二进制文件。调试源码时，建议直接用 `cargo run --locked --bin frameflow`，确认终端输出的地址和数据目录。不要公开私有模型配置、浏览器账号目录或 `.env`。
 
 ## 命令行
 
 ### 连接工作台
+
+同一个 `frameflow` 程序负责启动服务和执行客户端命令。直接运行或使用 `frameflow serve` 启动本地服务，在另一个终端运行下列命令。用 `frameflow --help` 查看完整列表。
 
 ```powershell
 cargo build --locked --bins
@@ -120,17 +124,17 @@ Get-ChildItem web/*.js, src/studio/distribution/form.js | ForEach-Object {
 两项额外测试分别使用 FFmpeg 和本机浏览器模拟页。需要 FFprobe、libx264 以及 Chrome、Edge 或 Chromium。模拟页在本机运行。
 
 ```powershell
-cargo test --locked --bin video-workbench -- --ignored --test-threads=1
+cargo test --locked --lib -- --ignored --test-threads=1
 ```
 
 端到端测试需要 Python、requests、jsonschema、FFmpeg 和 FFprobe。浏览器用例还需要 Playwright 和可用的 Chromium 浏览器。Windows 可以设置 `$env:FRAMEFLOW_BROWSER = "msedge"`。下例在临时资料库验证分组、超时回退、动作标记、源素材重连与刷新。
 
 ```powershell
 cargo build --locked --bins
-$server = ".\target\debug\video-workbench.exe"
+$server = ".\target\debug\frameflow.exe"
 python tests/editor_groups.py $server
 python tests/editor_groups_ui.py $server
 python tests/episodes_ui.py $server
 ```
 
-更多用例见 [tests](https://github.com/Freedy-FA/video-workbench/tree/main/tests) 和 [CI 检查清单](https://github.com/Freedy-FA/video-workbench/blob/main/.github/workflows/ci.yml)。`editor_speech.py` 和 `episode_workshop.py` 另需本地模型或试剪素材，具体参数见各脚本开头。
+更多用例见 [tests](https://github.com/Freedy-FA/frameflow/tree/main/tests) 和 [CI 检查清单](https://github.com/Freedy-FA/frameflow/blob/main/.github/workflows/ci.yml)。`editor_speech.py` 和 `episode_workshop.py` 另需本地模型或试剪素材，具体参数见各脚本开头。

@@ -139,7 +139,7 @@ impl Pending {
         pending.id = id;
         fs::write(pending.path(), bytes).await?;
         pending
-            .finish(cfg, name, "Frameflow 本机内置素材".into(), None)
+            .finish(cfg, name, "frameflow 本机内置素材".into(), None)
             .await
     }
 

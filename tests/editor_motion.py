@@ -50,7 +50,7 @@ def run(root, c, base):
                x=75, y=30, opacity=80), animation=dict(enter="left", exit="bottom",
                enter_frames=12, exit_frames=10))
     ops = [dict(op="layer", item=pip),
-           dict(op="title", start=15, frames=61, preset="highlight", text="FRAMEFLOW")]
+           dict(op="title", start=15, frames=61, preset="highlight", text="frameflow")]
     p = post(ops=ops)
     rgb = post("/preview")
     # Resting rectangle at (192, 35), 64x64. Half-way in it must be

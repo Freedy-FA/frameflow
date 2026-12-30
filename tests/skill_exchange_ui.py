@@ -1,4 +1,4 @@
-"""Verify Frameflow's Markdown round trip and its one-click example offline."""
+"""Verify frameflow's Markdown round trip and its one-click example offline."""
 import os
 from pathlib import Path
 import sys

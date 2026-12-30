@@ -1,8 +1,8 @@
-# Frameflow 内置分发服务
+# frameflow 内置分发服务
 
-分发和视频任务共用一个本机 Rust 进程。工作台自己管理账号备注、浏览器窗口、队列与回执。只需启动 Frameflow。模型和 FFmpeg 用于创作流程，已保存视频的分发不调用模型。
+分发和视频任务共用一个本机 Rust 进程。工作台自己管理账号备注、浏览器窗口、队列与回执。只需启动 frameflow。模型和 FFmpeg 用于创作流程，已保存视频的分发不调用模型。
 
-Windows 双击 `启动Frameflow.cmd` 后，打开[平台账号](http://127.0.0.1:8787/#distribution)或[分发记录](http://127.0.0.1:8787/#deliveries)。默认端口为 8787，使用运行目录下的 `data`。若使用 `启动AI工作台.cmd`，请改用 8788 端口，它使用独立的 `data/ai-studio`。两种方式都包含完整工作台，只需选择一种。
+Windows 双击 `启动frameflow.cmd` 后，打开[平台账号](http://127.0.0.1:8787/#distribution)或[分发记录](http://127.0.0.1:8787/#deliveries)。默认端口为 8787，使用运行目录下的 `data`。若使用 `启动AI工作台.cmd`，请改用 8788 端口，它使用独立的 `data/ai-studio`。两种方式都包含完整工作台，只需选择一种。
 
 ## 第一次使用
 
@@ -11,7 +11,7 @@ Windows 双击 `启动Frameflow.cmd` 后，打开[平台账号](http://127.0.0.1
 3. 点「检查发布页」。工作台打开创作者页面并查找视频上传入口。这个检查不传视频，不保证账号已获发布权限。首次使用、切换账号、浏览器重启后都建议核对当前身份。
 4. 在任务队列预览视频，保存标题、简介、话题，按需添加 3×4 和 4×3 封面。点「选择平台分发」。若有渲染版会优先使用渲染版。导入原片、粗剪、AI 成片和时间线导出共用这个入口。也可以在分镜页选择合成完成后的去向。
 5. 选择模式和账号。默认沿用任务文案。勾选「单独修改文案」可为某个账号另填标题、简介和话题，其他账号及原任务不变。抖音标题在工作台内限制为 30 字，视频号短标题取前 16 字，完整标题放入正文。核实素材许可、账号、声明和各份文案，勾选本次授权后再开始。
-6. 在「分发中心 → 分发记录」查看各个账号的结果。登录、验证码、身份核对和必要的人工编辑都在官方页面完成。使用期间请保持 Frameflow 运行，也请保留正在操作的发布窗口。
+6. 在「分发中心 → 分发记录」查看各个账号的结果。登录、验证码、身份核对和必要的人工编辑都在官方页面完成。使用期间请保持 frameflow 运行，也请保留正在操作的发布窗口。
 
 | 去向 | 实际操作 |
 | --- | --- |
@@ -105,10 +105,10 @@ CLI 的 `dispatch` 可加 `--copies`，MCP 的 `dispatch_video` 可传 `copies`�
 ### 离线验证
 
 ```powershell
-cargo test --locked --bin video-workbench isolated_browser -- --ignored --nocapture
+cargo test --locked --lib isolated_browser -- --ignored --nocapture
 cargo build --locked --bins
-python tests/distribution_ui.py target/debug/video-workbench.exe
-python tests/studio_smoke.py target/debug/video-workbench.exe
+python tests/distribution_ui.py target/debug/frameflow.exe
+python tests/studio_smoke.py target/debug/frameflow.exe
 ```
 
 第一项在临时浏览器目录打开本机模拟页面，测试上传控件、回读、声明和回执。网页联调依赖 Python Playwright 和 requests，可设置 `FRAMEFLOW_BROWSER=msedge`。模型和视频流程使用模拟响应与本机生成的测试媒体。测试无需平台账号。

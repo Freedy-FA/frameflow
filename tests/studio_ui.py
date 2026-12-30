@@ -235,7 +235,7 @@ def main(exe, output=None):
         client = requests.Session()
         client.trust_env = False
         app = subprocess.Popen([str(exe)], cwd=tmp, env=dict(os.environ, FRAMEFLOW_PORT=str(port),
-                               VIDEO_WORKBENCH_DATA=tmp), stdout=subprocess.DEVNULL)
+                               FRAMEFLOW_DATA=tmp), stdout=subprocess.DEVNULL)
         try:
             for _ in range(80):
                 try:

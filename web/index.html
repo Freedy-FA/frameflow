@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#f5f3ee" />
-    <title>Frameflow · 本地视频工作台</title>
+    <title>frameflow · 本地视频工作台</title>
     <link rel="stylesheet" href="/assets/app.css" />
     <link rel="stylesheet" href="/assets/studio.css" />
     <link rel="stylesheet" href="/assets/editor.css" />
@@ -12,9 +12,9 @@
   <body>
     <div class="app-shell">
       <aside class="sidebar">
-        <a class="brand" href="/" aria-label="Frameflow 首页">
+        <a class="brand" href="/" aria-label="frameflow 首页">
           <span class="brand-mark"><i></i><i></i><i></i></span>
-          <span>frameflow<small>VIDEO WORKBENCH</small></span>
+          <span>frameflow<small>本地视频工作台</small></span>
         </a>
         <div class="nav-label">工作区</div>
         <a class="nav-item active" href="#workspace"><span class="nav-icon">▦</span>创作起点</a>
@@ -27,7 +27,7 @@
         <a class="nav-item" href="#tasks"><span class="nav-icon">◷</span>任务队列<span class="nav-count" id="task-count">0</span></a>
         <div class="sidebar-bottom">
           <div class="local-card"><span class="local-dot"></span><div><b>本机工作台</b><small>AI 分析与分发按需联网</small></div></div>
-          <div class="version">FRAMEFLOW <span>v0.1.0</span></div>
+          <div class="version">frameflow <span>v0.1.0</span></div>
         </div>
       </aside>
 
@@ -39,7 +39,7 @@
 
         <section id="studio" class="studio" aria-label="AI 视频创作">
           <div class="st-heading">
-            <div><div class="eyebrow">FRAMEFLOW STUDIO</div><h1>视频创作</h1></div>
+            <div><div class="eyebrow">frameflow / studio</div><h1>视频创作</h1></div>
             <div class="st-row"><button class="mini-button publish" data-editor>✂&nbsp; 时间线剪辑</button><button class="mini-button" data-library>◇&nbsp; Skill 库</button>
               <button class="mini-button" data-publisher>↗ 分发中心</button>
               <button class="mini-button" data-settings><span id="st-config"></span>模型设置</button></div>
@@ -98,7 +98,7 @@
           <div id="tasks-list" class="tasks-list"><div class="empty-state"><span class="empty-icon">◌</span><h3>这里还没有任务</h3><p>导入一段你有权使用的视频，开始本地处理。</p></div></div>
         </section>
 
-        <footer class="footer"><span>FRAMEFLOW <b>LOCAL VIDEO WORKBENCH</b></span><span>只处理你拥有或获授权的素材 · 遵守平台规则与创作声明要求</span></footer>
+        <footer class="footer"><span>frameflow <b>本地视频工作台</b></span><span>只处理你拥有或获授权的素材 · 遵守平台规则与创作声明要求</span></footer>
       </main>
     </div>
     <dialog id="cover-editor" aria-labelledby="cover-heading">
@@ -222,7 +222,7 @@
     <dialog id="st-skills" class="studio st-modal" aria-labelledby="st-skills-title">
       <header class="editor-heading"><h2 id="st-skills-title">视频 Skill 库</h2><button class="icon-button" data-dismiss aria-label="关闭 Skill 库">×</button></header>
         <div class="sk-tools"><label><input id="st-filter" type="search" aria-label="搜索 Skill" placeholder="搜索名称、风格或剪辑手法"></label>
-          <button class="mini-button" id="st-import-skill" title="仅支持 Frameflow 导出的 SKILL.md">导入 SKILL.md</button>
+          <button class="mini-button" id="st-import-skill" title="仅支持 frameflow 导出的 SKILL.md">导入 SKILL.md</button>
           <input type="file" accept=".md,text/markdown" hidden id="st-skill-file">
           <button class="mini-button publish" id="st-create-skill">＋ 新建 Skill</button></div>
       <div id="st-catalog"></div>

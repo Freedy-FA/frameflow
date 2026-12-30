@@ -1,6 +1,6 @@
 # 本机时间线剪辑
 
-Frameflow 在原有 Rust 服务里实现了工程、编辑指令、历史记录和合成流程。网页负责交互，FFmpeg 在本机解码、合成及编码。交互设计参考了 [OpenChatCut](https://github.com/0xsline/OpenChatCut) 的对话式剪辑思路。无需安装或启动该项目。
+frameflow 在原有 Rust 服务里实现了工程、编辑指令、历史记录和合成流程。网页负责交互，FFmpeg 在本机解码、合成及编码。交互设计参考了 [OpenChatCut](https://github.com/0xsline/OpenChatCut) 的对话式剪辑思路。无需安装或启动该项目。
 
 ## 从哪里开始
 

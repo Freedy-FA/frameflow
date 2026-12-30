@@ -21,7 +21,7 @@ function createEpisodeTools({studio,request,stop,activate,url,aspect,styles,look
     box.className="studio st-modal";
     document.body.append(box);
     const $=q=>box.querySelector(q);
-    box.innerHTML=`<header class="editor-heading"><div><div class="eyebrow">FRAMEFLOW / EDIT</div><h2 id="episode-label">${speech?"剪口播":"做下一期"}</h2></div>
+    box.innerHTML=`<header class="editor-heading"><div><div class="eyebrow">frameflow / edit</div><h2 id="episode-label">${speech?"剪口播":"做下一期"}</h2></div>
       <button class="icon-button" id="ep-close" aria-label="关闭">×</button></header>
       <div class="episode-form-area"></div><div role="status">正在读取本机工程…</div>`;
     let pending=false;

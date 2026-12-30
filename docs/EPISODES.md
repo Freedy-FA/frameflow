@@ -87,7 +87,7 @@
 
 ```powershell
 cargo build --locked --bins
-$exe = "target/debug/video-workbench.exe"
+$exe = "target/debug/frameflow.exe"
 python -X utf8 tests/episodes.py $exe
 python -X utf8 tests/episodes_ui.py $exe
 # 仅在本机已有试剪包时执行以下两步

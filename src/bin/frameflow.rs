@@ -12,10 +12,10 @@ use serde_json::json;
 #[command(
     name = "frameflow",
     version,
-    about = "Agent-friendly CLI for the local Frameflow video workbench"
+    about = "Run frameflow with no arguments to start the local video editor, or use a command to control it."
 )]
 struct Cli {
-    /// Frameflow HTTP server URL.
+    /// URL of the running frameflow service for client commands.
     #[arg(
         long,
         env = "FRAMEFLOW_URL",
@@ -25,7 +25,15 @@ struct Cli {
     server: String,
 
     #[command(subcommand)]
-    command: Command,
+    command: Option<Action>,
+}
+
+#[derive(Debug, Subcommand)]
+enum Action {
+    /// Start the local video editor (also the default with no arguments).
+    Serve,
+    #[command(flatten)]
+    Client(Box<Command>),
 }
 
 #[derive(Debug, Subcommand)]
@@ -480,8 +488,12 @@ impl Aspect {
 async fn main() -> Result<()> {
     dotenvy::dotenv().ok();
     let cli = Cli::parse();
+    let command = match cli.command {
+        None | Some(Action::Serve) => return frameflow::serve().await,
+        Some(Action::Client(command)) => *command,
+    };
     let client = FrameflowClient::new(cli.server)?;
-    let result = match cli.command {
+    let result = match command {
         Command::Health => client.get("/api/health").await?,
         Command::List => client.get("/api/tasks").await?,
         Command::Timeline(timeline) => timeline.run(&client).await?,

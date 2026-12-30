@@ -251,7 +251,7 @@
     if(location.hash.startsWith("#timeline/"))window.history.replaceState(null,"","#timeline");
     observer?.disconnect();
     dialog.innerHTML=`<div class="ed-lobby">
-      <header><div><div class="eyebrow">FRAMEFLOW / EDIT</div><h2>时间线剪辑</h2></div>${btn("close","×",'aria-label="关闭剪辑"',"ed-close")}</header>
+      <header><div><div class="eyebrow">frameflow / edit</div><h2>时间线剪辑</h2></div>${btn("close","×",'aria-label="关闭剪辑"',"ed-close")}</header>
       <section class="ed-create"><div><h3>从本机开始</h3><p>可以混剪视频和图片，原文件会保留。所有工程自动保存到本机。</p></div>
       <div class="ed-row">${btn("episode","做下一期")}${btn("speech","剪口播")}${btn("blank","＋ 新建工程","","ed-go")}${file("json","导入工程",".json")}${file("relink","重连交接 ZIP",".zip")}</div></section>
       <div class="ed-lists"><section><h3>最近工程 <small>${projects.length}</small></h3>

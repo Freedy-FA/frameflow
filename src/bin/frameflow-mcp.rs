@@ -65,7 +65,7 @@ async fn handle_request(client: Arc<FrameflowClient>, request: &Value, id: Value
                     .unwrap_or(PROTOCOL_VERSION),
                 "capabilities": { "tools": {} },
                 "serverInfo": { "name": "frameflow", "version": env!("CARGO_PKG_VERSION") },
-                "instructions": "Use Frameflow tools to manage local video tasks. Analyze and render run in the background, so poll get_task until the stage changes."
+                "instructions": "Use frameflow tools to manage local video tasks. Analyze and render run in the background, so poll get_task until the stage changes."
             }),
         ),
         "ping" => jsonrpc_result(id, json!({})),
@@ -307,7 +307,7 @@ async fn call_tool(client: &FrameflowClient, name: &str, args: Value) -> Result<
                 )
                 .await
         }
-        _ => anyhow::bail!("unknown Frameflow tool: {name}"),
+        _ => anyhow::bail!("unknown frameflow tool: {name}"),
     }
 }
 
@@ -568,7 +568,7 @@ fn tool_definitions() -> Value {
         ),
         tool(
             "health",
-            "Check whether the local Frameflow server is reachable.",
+            "Check whether the local frameflow server is reachable.",
             object_schema(json!({}))
         ),
         tool(
@@ -588,7 +588,7 @@ fn tool_definitions() -> Value {
         ),
         tool(
             "import_video",
-            "Import a local video file into Frameflow.",
+            "Import a local video file into frameflow.",
             object_schema_with_required(
                 json!({
                     "file": { "type": "string", "description": "Absolute or relative path to an MP4, MOV, M4V, MKV, WebM, or AVI file" },

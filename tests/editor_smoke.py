@@ -36,7 +36,7 @@ def server(binary, root, data_dir="./剪辑 测试"):
         port = sock.getsockname()[1]
     base = f"http://127.0.0.1:{port}"
     child = subprocess.Popen([binary], cwd=root, env=dict(os.environ, FRAMEFLOW_PORT=str(port),
-                             VIDEO_WORKBENCH_DATA=data_dir, RUST_LOG="warn"))
+                             FRAMEFLOW_DATA=data_dir, RUST_LOG="warn"))
     try:
         with requests.Session() as c:
             c.trust_env = False

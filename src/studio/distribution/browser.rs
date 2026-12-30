@@ -1,4 +1,4 @@
-//! Minimal Chromium client for dedicated, visible Frameflow windows only.
+//! Minimal Chromium client for dedicated, visible frameflow windows only.
 //! We only connect to the child we launched. Never attach to a user's open
 //! default browser or read/export site credentials.
 use anyhow::{Context, Result, bail, ensure};

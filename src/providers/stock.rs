@@ -68,7 +68,7 @@ pub fn pexels_key() -> Option<String> {
 
 fn client() -> Result<Client> {
     Ok(Client::builder()
-        .user_agent("Frameflow/0.1 (https://github.com/Freedy-FA/video-workbench)")
+        .user_agent(crate::USER_AGENT)
         .https_only(true)
         .redirect(Policy::none())
         .connect_timeout(Duration::from_secs(8))
@@ -295,7 +295,7 @@ pub async fn download(cfg: &Config, item: Candidate) -> Result<Material> {
     // the API connection and never travel to the CDN.
     let media_client = Client::builder()
         .https_only(true)
-        .user_agent("Frameflow/0.1 (https://github.com/Freedy-FA/video-workbench)")
+        .user_agent(crate::USER_AGENT)
         .connect_timeout(Duration::from_secs(8))
         .redirect(Policy::custom(|attempt| {
             let url = attempt.url();

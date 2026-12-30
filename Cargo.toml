@@ -1,10 +1,11 @@
 [package]
-name = "video-workbench"
+name = "frameflow"
 version = "0.1.0"
 edition = "2024"
-description = "Local-first Rust video production workbench"
+description = "Local-first video editing, rendering and distribution"
+repository = "https://github.com/Freedy-FA/frameflow"
 license = "MIT"
-default-run = "video-workbench"
+default-run = "frameflow"
 
 [dependencies]
 base64 = "0.22"

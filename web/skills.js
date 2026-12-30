@@ -332,11 +332,11 @@ function soundtrack(task) {
     ${label?`<small>抖音原声标注 · ${escapeHtml(label)}</small>`:""}</div>`;
 }
 
-// Only read the visible data fields of the Markdown emitted by Frameflow.
+// Only read the visible data fields of the Markdown emitted by frameflow.
 // Never interpret Markdown, YAML, frontmatter commands, links or remote assets.
 function parseFrameflowSkill(text){
   const lines=text.replace(/^\uFEFF/,"").replace(/\r\n?/g,"\n").trim().split("\n");
-  const invalid=()=>{throw Error("无法读取规则。请选择 Frameflow 导出的完整 SKILL.md。");};
+  const invalid=()=>{throw Error("无法读取规则。请选择 frameflow 导出的完整 SKILL.md。");};
   let pos=0;
   function next(){
     while(pos<lines.length&&!lines[pos].trim())pos++;

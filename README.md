@@ -1,11 +1,11 @@
-# Frameflow 视频工作台
+# frameflow
 
-[![构建与测试](https://github.com/Freedy-FA/video-workbench/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Freedy-FA/video-workbench/actions/workflows/ci.yml)
-[下载发行版](https://github.com/Freedy-FA/video-workbench/releases/latest) · [从源码运行](#从源码运行) · [剪口播](#把一段口播剪到-30-秒) · [做下一期](docs/EPISODES.md) · [CLI 与 MCP](docs/DEVELOPMENT.md) · [MIT 许可](LICENSE)
+[![构建与测试](https://github.com/Freedy-FA/frameflow/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Freedy-FA/frameflow/actions/workflows/ci.yml)
+[下载发行版](https://github.com/Freedy-FA/frameflow/releases/latest) · [从源码运行](#从源码运行) · [剪口播](#把一段口播剪到-30-秒) · [做下一期](docs/EPISODES.md) · [CLI 与 MCP](docs/DEVELOPMENT.md) · [MIT 许可](LICENSE)
 
-Frameflow 是 Freedy-FA 用 Rust 独立开发的本地视频工作台。你可以在浏览器里按文字稿剪口播，把上期的节奏用到新素材上，再将同一版导出为竖屏、方形和横屏视频。**本机剪辑、试剪对比和导出都可以离线完成，无需模型密钥。**
+frameflow 是 Freedy-FA 用 Rust 独立开发的本地视频工作台。你可以在浏览器里按文字稿剪口播，把上期的节奏用到新素材上，再将同一版导出为竖屏、方形和横屏视频。**本机剪辑、试剪对比和导出都可以离线完成，无需模型密钥。**
 
-![Frameflow 时间线编辑器，左侧为海岸插画素材，中央为成片预览，右侧为按口播句组生成的试剪建议，下方为七段时间线](docs/frameflow-editor.jpg)
+![frameflow 时间线编辑器，左侧为海岸插画素材，中央为成片预览，右侧为按口播句组生成的试剪建议，下方为七段时间线](docs/frameflow-editor.jpg)
 
 *用内置海岸插画和示例字幕试剪。要求保留「灯塔」，38 秒的时间线得到一版 29.6 秒的建议。应用前可以逐组调整。*
 
@@ -14,11 +14,11 @@ Frameflow 是 Freedy-FA 用 Rust 独立开发的本地视频工作台。你可�
 | 你想做什么 | 如何开始 |
 | --- | --- |
 | 体验上图的整句剪辑、动作标记与换机重连 | 按下方步骤运行 `main` 分支源码 |
-| 使用预编译程序 | [下载对应平台的发行包](https://github.com/Freedy-FA/video-workbench/releases/latest)，解压到可写目录。发行版功能以对应版本说明为准 |
-| Windows x64 发行包 | 双击 `video-workbench.exe`。包里有 `启动Frameflow.cmd` 时也可以用它启动 |
-| Linux x64 或 Apple 芯片 Mac 发行包 | 在解压目录运行 `./video-workbench` |
+| 使用预编译程序 | [下载对应平台的发行包](https://github.com/Freedy-FA/frameflow/releases/latest)，解压到可写目录。发行版功能以对应版本说明为准 |
+| Windows x64 新版程序 | 双击 `frameflow.exe`，或运行 `启动frameflow.cmd` |
+| Linux x64 或 Apple 芯片 Mac 新版程序 | 在解压目录运行 `./frameflow` |
 
-> `v0.1.0` 发行包早于本文演示的时间线功能。安装前请检查所选发行版，尤其是在界面中找不到「剪口播」时。
+> **旧版提示**　`v0.1.0` 发行包尚未包含时间线功能，启动程序仍叫 `video-workbench.exe`（Windows）或 `./video-workbench`（Linux 和 macOS）。该版本的 `frameflow` 只提供命令行功能。
 
 分析和渲染需要 **FFmpeg**，请确认 `ffmpeg`、`ffprobe` 在命令行中可用，并支持 `libx264`。烧录中文字幕还需要 `libass` 和本机中文字体。
 
@@ -27,10 +27,12 @@ Frameflow 是 Freedy-FA 用 Rust 独立开发的本地视频工作台。你可�
 安装 Rust stable。Windows 使用 MSVC 工具链时，还需要 Visual Studio Build Tools 的「使用 C++ 的桌面开发」组件。
 
 ```sh
-git clone https://github.com/Freedy-FA/video-workbench.git
-cd video-workbench
-cargo run --locked --bin video-workbench
+git clone https://github.com/Freedy-FA/frameflow.git
+cd frameflow
+cargo run --locked
 ```
+
+直接运行 `frameflow` 或 `frameflow serve` 都会启动工作台。已有的 `frameflow health` 等命令继续连接运行中的服务。
 
 保持终端打开，访问 [http://127.0.0.1:8787](http://127.0.0.1:8787)。首次运行可以点首页的 **「试剪示例」→「同时播放」**，对比同一组海岸插画的两种节奏。预览为静音短片，无需准备素材。
 
@@ -67,6 +69,6 @@ cargo run --locked --bin video-workbench
 
 ## 反馈与贡献
 
-[报告问题或提出建议](https://github.com/Freedy-FA/video-workbench/issues/new/choose)时，请附上系统版本、复现步骤和脱敏后的错误信息。请勿上传 `.env`、模型密钥、账号资料或完整的 `data/` 目录。
+[报告问题或提出建议](https://github.com/Freedy-FA/frameflow/issues/new/choose)时，请附上系统版本、复现步骤和脱敏后的错误信息。请勿上传 `.env`、模型密钥、账号资料或完整的 `data/` 目录。
 
-欢迎在分支上修改，按照[验证指南](docs/DEVELOPMENT.md#验证)运行相关测试，再[提交 Pull Request](https://github.com/Freedy-FA/video-workbench/compare)。请说明解决了什么问题，以及如何复现和验证。
+欢迎在分支上修改，按照[验证指南](docs/DEVELOPMENT.md#验证)运行相关测试，再[提交 Pull Request](https://github.com/Freedy-FA/frameflow/compare)。请说明解决了什么问题，以及如何复现和验证。

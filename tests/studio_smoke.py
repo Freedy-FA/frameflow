@@ -425,7 +425,7 @@ if __name__ == "__main__":
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
         app = subprocess.Popen([str(executable)], cwd=tmp, env=dict(os.environ, FRAMEFLOW_PORT=str(port),
-                               VIDEO_WORKBENCH_DATA=tmp, FRAMEFLOW_PUBLISH_BROWSER=str(Path(tmp)/"no-browser")), stdout=subprocess.DEVNULL)
+                               FRAMEFLOW_DATA=tmp, FRAMEFLOW_PUBLISH_BROWSER=str(Path(tmp)/"no-browser")), stdout=subprocess.DEVNULL)
         try:
             run("http://127.0.0.1:"+str(port))
         finally:
