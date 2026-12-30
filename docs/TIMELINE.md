@@ -189,15 +189,15 @@ SRT 使用 UTF-8，可带 BOM。时间四舍五入到 30 fps，结束帧不包�
 
 导出生成 30 fps 的 H.264 MP4，支持 1080×1920、1080×1080、1920×1080。有声音时混为 48 kHz 双声道 AAC。任务按提交时的版本渲染，期间可继续剪辑，取消导出仍保留工程。成片可继续制作封面、编辑文案和打包，`manifest.json` 的 `edit` 字段保留快照和素材来源。
 
-工程连同历史保存在数据目录的 `timelines/<工程编号>.json`。下载的工程 JSON 只包含当前时间线和本机素材引用；导入后生成新工程。请保留对应的 `tasks.json`、`media`、`materials` 和 `music`。不要公开私有模型配置。SRT 包含主轨字幕和绝对时间标题，不保存样式或画面位置。
+工程连同历史保存在数据目录的 `timelines/<工程编号>.json`。下载的工程 JSON 只包含当前时间线和本机素材引用，导入后生成新工程。请保留对应的 `tasks.json`、`media`、`materials` 和 `music`。不要公开私有模型配置。单独下载的时间线 SRT 包含主轨字幕和绝对时间标题，不保存样式或画面位置。[交接 ZIP](EPISODES.md#草稿和交接) 中的 `subtitles.srt` 只含主轨台词。
 
 ## CLI 与 MCP
 
-先启动本机服务。默认端口为 8787，使用 `启动AI工作台.cmd` 时改为 8788。以下 PowerShell 示例使用已构建的程序。请把任务编号替换为一条至少 3 秒的本机视频。
+先启动本机服务。默认端口为 8787，使用 `启动AI工作台.cmd` 时改为 8788。以下 PowerShell 示例在仓库根目录运行，先执行 `cargo build --locked --bins`。若从发行包启动，可将 `$cli` 改为同目录的 `.\frameflow.exe`。请把任务编号替换为一条至少 3 秒的本机视频。
 
 ~~~powershell
-$env:FRAMEFLOW_URL = "http://127.0.0.1:8788"
-$cli = ".\target\Frameflow-AI\current\frameflow.exe"
+$env:FRAMEFLOW_URL = "http://127.0.0.1:8787"
+$cli = ".\target\debug\frameflow.exe"
 & $cli list
 $p = & $cli timeline new "<任务编号>" --original | ConvertFrom-Json
 & $cli timeline suggest $p.id $p.revision "第1段在2秒分割；第2段推近到130%" | Out-File -Encoding utf8 proposal.json

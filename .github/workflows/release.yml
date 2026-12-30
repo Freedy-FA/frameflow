@@ -40,7 +40,7 @@ jobs:
           mkdir "$folder" dist smoke
           cp README.md LICENSE .env.example "$folder/"
           mkdir "$folder/docs"
-          cp docs/*.md "$folder/docs/"
+          cp docs/*.md docs/frameflow-editor.jpg "$folder/docs/"
           ext=""
           if [[ "$RUNNER_OS" == Windows ]]; then
             ext=".exe"
