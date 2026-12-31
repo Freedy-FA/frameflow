@@ -68,11 +68,12 @@ jobs:
           curl -fsS http://127.0.0.1:8787/assets/distribution.js | grep 'createDistribution' >/dev/null
           curl -fsS http://127.0.0.1:8787/assets/coast.jpg -o demo-cover.jpg
           test -s demo-cover.jpg
-          curl -fsS -H 'X-Frameflow: studio' http://127.0.0.1:8787/api/studio/timelines | grep -Fq '[]'
-          ./frameflow health | grep -q '"status": "ok"'
-          ./frameflow accounts | grep -q '"douyin"'
-          ./frameflow deliveries | grep -Fq '[]'
-          echo '{"jsonrpc":"2.0","id":1,"method":"initialize"}' | ./frameflow-mcp | grep -q serverInfo
+          # Consume the full response so the producer never writes to a closed pipe under pipefail.
+          curl -fsS -H 'X-Frameflow: studio' http://127.0.0.1:8787/api/studio/timelines | grep -F '[]' >/dev/null
+          ./frameflow health | grep -F '"status": "ok"' >/dev/null
+          ./frameflow accounts | grep -F '"douyin"' >/dev/null
+          ./frameflow deliveries | grep -F '[]' >/dev/null
+          echo '{"jsonrpc":"2.0","id":1,"method":"initialize"}' | ./frameflow-mcp | grep -F serverInfo >/dev/null
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.platform }}
