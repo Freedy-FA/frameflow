@@ -484,10 +484,23 @@ impl Aspect {
     }
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
+fn main() -> Result<()> {
     dotenvy::dotenv().ok();
+    // In unoptimized builds clap builds all nested commands before parsing even
+    // --version. The generated builders exceed the Windows 1 MiB main stack.
+    #[cfg(all(windows, debug_assertions))]
+    let cli = std::thread::Builder::new()
+        .stack_size(4 * 1024 * 1024)
+        .spawn(Cli::parse)?
+        .join()
+        .expect("frameflow argument parser panicked");
+    #[cfg(not(all(windows, debug_assertions)))]
     let cli = Cli::parse();
+    run(cli)
+}
+
+#[tokio::main]
+async fn run(cli: Cli) -> Result<()> {
     let command = match cli.command {
         None | Some(Action::Serve) => return frameflow::serve().await,
         Some(Action::Client(command)) => *command,

@@ -45,7 +45,11 @@ if __name__ == "__main__":
     binary = Path(sys.argv[1]).resolve()
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        assert subprocess.check_output([binary, "--version"], cwd=root).startswith(b"frameflow ")
+        assert subprocess.check_output([binary, "--version"], cwd=root, timeout=10).startswith(b"frameflow ")
+        help_text = subprocess.check_output([binary, "--help"], cwd=root, timeout=10)
+        assert b"serve" in help_text and b"timeline" in help_text
+        timeline = subprocess.check_output([binary, "timeline", "--help"], cwd=root, timeout=10)
+        assert b"suggest" in timeline and b"compare-trials" in timeline
         check(binary, root, [], {}, "data")
         check(binary, root, ["serve"], {"VIDEO_WORKBENCH_DATA": "旧工程"}, "旧工程")
         check(binary, root, [], {"FRAMEFLOW_DATA": "新目录", "VIDEO_WORKBENCH_DATA": "unused"}, "新目录")

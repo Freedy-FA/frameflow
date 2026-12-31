@@ -60,6 +60,11 @@ jobs:
           /usr/bin/python3 tests/editor_trials.py target/debug/frameflow
           /usr/bin/python3 tests/editor_groups.py target/debug/frameflow
           /usr/bin/python3 tests/studio_smoke.py target/debug/frameflow
+      - name: Check the Windows debug executable and data directory compatibility
+        if: runner.os == 'Windows'
+        run: |
+          cargo build --locked --bin frameflow
+          python tests/entrypoint.py target/debug/frameflow.exe
       - name: Test publication forms on a loopback fixture
         if: runner.os == 'Windows'
         run: cargo test --locked --lib isolated_browser -- --ignored --nocapture
