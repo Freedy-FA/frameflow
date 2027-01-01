@@ -706,14 +706,8 @@ async fn call_tool(client: &FrameflowClient, name: &str, args: Value) -> Result<
                 .await
         }
         "resolve_douyin" => {
-            require_rights(&args)?;
             let link = required_string(&args, "link")?;
-            client
-                .post(
-                    "/api/resolve",
-                    json!({ "link": link, "rights_confirmed": true }),
-                )
-                .await
+            client.post("/api/resolve", json!({ "link": link })).await
         }
         "analyze_video" => {
             let id = required_string(&args, "id")?;
@@ -1381,13 +1375,12 @@ fn tool_definitions() -> Value {
         ),
         tool(
             "resolve_douyin",
-            "Resolve and import a public Douyin link.",
+            "Resolve and import a public Douyin link into the local library.",
             object_schema_with_required(
                 json!({
-                    "link": { "type": "string" },
-                    "rights_confirmed": { "type": "boolean", "description": "Confirm that you own this content or have permission to process it" }
+                    "link": { "type": "string" }
                 }),
-                &["link", "rights_confirmed"]
+                &["link"]
             )
         ),
         tool(

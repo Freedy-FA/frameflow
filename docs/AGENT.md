@@ -25,6 +25,8 @@
 
 ### 从导入到成片
 
+导入抖音公开作品时，用 `frameflow resolve "<分享链接>"` 或调用 `resolve_douyin` 并传入 `{"link":"<分享链接>"}`，公开播放版会保存到本机。更新旧脚本时，仅对这两个命令移除 CLI 的 `--rights-confirmed` 或 MCP 的 `rights_confirmed`，否则会报参数错误。本机文件导入、完整源素材打包和平台发布仍按各自接口要求确认授权。
+
 下表给出 MCP 工具的 `arguments`。尖括号代表上一步返回的编号或本机路径。示例从新工程的第 1 版开始，实际操作请使用服务返回的 `revision`。仅在已核对素材使用权时传 `rights_confirmed:true`。
 
 | 工具 | 参数 | 核对要点 |

@@ -66,7 +66,7 @@ frameflow timeline apply <工程> <版本> cut.json --dry-run --summary
 ## 选题、视频模板和发布
 
 - 热点先查 `list_trend_sources`，再用 `discover_trends`。仅查缓存传 `offline:true`。核对来源链接、`as_of`、`stale`、`archived` 和 `error`，区分发布时间与本机发现时间。
-- 查抖音热门作品用 `search_douyin_videos`，例如 `{"keyword":"VibeMotion","days":7,"sort":"likes"}` 或 `frameflow search-douyin VibeMotion --days 7 --sort likes`。按最新发布用 `latest`。默认向 Exa 公开索引提交搜索词，再核对抖音分享页。已配置应用且允许使用配额时可选 `source:"official"`。核对 `checked`、`failed`、`cached_count`、`warning` 及每条的 `published`、`verified_at` 和 `likes`，限定在本次样本内比较。
+- 查抖音热门作品用 `search_douyin_videos`，例如 `{"keyword":"VibeMotion","days":7,"sort":"likes"}` 或 `frameflow search-douyin VibeMotion --days 7 --sort likes`。按最新发布用 `latest`。默认向 Exa 公开索引提交搜索词，再核对抖音分享页。已配置应用且允许使用配额时可选 `source:"official"`。核对 `checked`、`failed`、`cached_count`、`warning` 及每条的 `published`、`verified_at` 和 `likes`，限定在本次样本内比较。通过 `resolve` 或网页的「从链接获取视频」导入公开作品时，直接保存公开播放版，不需要额外的链接授权勾选。
 - 公开索引漏收或限流时，可用联网搜索查 `site:douyin.com/video/ 关键词`，将最多 12 个作品长链接传给 `search_douyin_videos` 的 `urls`，或重复 `--url`。这时关键词只在本机筛选。查最近核验过的作品用 `discover_trends` 传 `{"platforms":["抖音"],"kind":"video","offline":true}`。以上都不下载媒体或创建任务，参考片导入需另行确认素材权利。
 - 素材库用 `list_materials`。视频风格模板用 `list_video_skills` 或 `frameflow skills`。用户需要内置动画时，用 `install_skill_materials` 传 `{"pack":"stickman"}` 或运行 `frameflow skill-materials stickman`。六段火柴人动画按镜号返回，`items` 是素材，`plan` 含可改台词。海岸插画用 `coast`。重复入库复用编号，不会改动工程。
 - 本机提取节奏用 `measure_videos`，普通原片先用 `analyze_video` 拆镜。重新分析可能清空已配素材的镜头方案，先核对现有方案和 `updated_at`。

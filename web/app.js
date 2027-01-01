@@ -253,7 +253,7 @@ document.querySelector("#resolve-form").addEventListener("submit", async (event)
   try {
     const task = await api("/api/resolve", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ link: document.querySelector("#video-link").value.trim(), rights_confirmed: document.querySelector("#resolve-rights").checked }),
+      body: JSON.stringify({ link: document.querySelector("#video-link").value.trim() }),
     });
     result.innerHTML = `<strong>抖音原视频已导入</strong>${sourceLinks(task)}`;
     result.classList.remove("hidden");

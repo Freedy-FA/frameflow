@@ -338,7 +338,6 @@ pub struct PublishManifest {
 #[derive(Debug, Deserialize)]
 pub struct ResolveRequest {
     pub link: String,
-    pub rights_confirmed: bool,
     #[serde(default)]
     pub selected: Vec<uuid::Uuid>,
 }

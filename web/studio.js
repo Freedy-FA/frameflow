@@ -276,7 +276,7 @@
           if(id){
             t=d.references.map(taskById).find(task=>task?.douyin?.video_id===id);
           }
-          if(!t)t=await post("/api/resolve",{link:row,selected:d.references,rights_confirmed:true});
+          if(!t)t=await post("/api/resolve",{link:row,selected:d.references});
           if(!t.file_path)throw Error("视频未能保存，请换用本机原片。");
         }
         const duplicate=d.references.includes(t.id)||t.douyin&&d.references.some(id=>taskById(id)?.douyin?.video_id===t.douyin.video_id);

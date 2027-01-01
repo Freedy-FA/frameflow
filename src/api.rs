@@ -655,12 +655,6 @@ async fn resolve_link(
     State(state): State<AppState>,
     Json(input): Json<ResolveRequest>,
 ) -> Result<Json<VideoTask>, ApiError> {
-    if !input.rights_confirmed {
-        return Err(ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "Confirm that you own this content or have permission to process it",
-        ));
-    }
     let link = input.link.trim();
     if link.len() > 4_096 {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "Link is too long"));

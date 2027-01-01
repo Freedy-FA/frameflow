@@ -209,12 +209,7 @@ enum Command {
         rights_confirmed: bool,
     },
     /// Resolve and import a public Douyin video link.
-    Resolve {
-        link: String,
-        /// Confirm that you own this content or have permission to process it.
-        #[arg(long)]
-        rights_confirmed: bool,
-    },
+    Resolve { link: String },
     /// Analyze the imported video and detect shots.
     Analyze {
         id: String,
@@ -944,15 +939,11 @@ async fn run(cli: Cli) -> Result<()> {
                 )
                 .await?
         }
-        Command::Resolve {
-            link,
-            rights_confirmed,
-        } => {
-            require_rights(rights_confirmed)?;
+        Command::Resolve { link } => {
             client
                 .post(
                     "/api/resolve",
-                    json!({ "link": link, "rights_confirmed": true }),
+                    json!({ "link": link }),
                 )
                 .await?
         }

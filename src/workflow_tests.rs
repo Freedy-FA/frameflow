@@ -151,12 +151,8 @@ async fn batch_reuses_selected_douyin_work_before_downloading() -> anyhow::Resul
     });
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let http = Client::builder().no_proxy().build()?;
-    let mut request = json!({"link":"https://www.douyin.com/?modal_id=1234567890123456789","rights_confirmed":false,"selected":[task.id]});
-    assert_eq!(
-        http.post(&url).json(&request).send().await?.status(),
-        StatusCode::BAD_REQUEST
-    );
-    request["rights_confirmed"] = json!(true);
+    let request =
+        json!({"link":"https://www.douyin.com/?modal_id=1234567890123456789","selected":[task.id]});
     let imported = http
         .post(&url)
         .json(&request)
