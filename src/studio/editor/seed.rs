@@ -22,6 +22,12 @@ pub enum Seed {
         #[serde(default)]
         original: bool,
     },
+    Branch {
+        id: Uuid,
+        revision: u64,
+        saved_revision: u64,
+        title: Option<String>,
+    },
     Storyboard {
         plan: Plan,
         aspect: String,
@@ -53,10 +59,19 @@ pub(super) fn blank(title: String, aspect: String) -> Timeline {
 }
 
 impl Seed {
-    pub async fn build(self, s: &AppState, cache: &Cache) -> Result<Timeline> {
-        match self {
-            Self::Blank { title, aspect } => Ok(blank(title, aspect)),
-            Self::Import { timeline } => Ok(timeline),
+    pub async fn build(self, s: &AppState, cache: &Cache) -> Result<Project> {
+        let timeline = match self {
+            Self::Blank { title, aspect } => blank(title, aspect),
+            Self::Import { timeline } => timeline,
+            Self::Branch {
+                id,
+                revision,
+                saved_revision,
+                title,
+            } => {
+                let source = super::load(s, id, Some(revision)).await?;
+                return source.branch(saved_revision, title);
+            }
             Self::Storyboard {
                 plan,
                 aspect,
@@ -113,7 +128,7 @@ impl Seed {
                         },
                     });
                 }
-                Ok(t)
+                t
             }
             Self::Task { id, original } => {
                 let task = s
@@ -122,7 +137,7 @@ impl Seed {
                     .await
                     .context("找不到来源任务")?;
                 if !original && let Some(edit) = task.edit {
-                    return Ok(edit.timeline);
+                    return Ok(Project::new(edit.timeline));
                 }
                 let m = Media::Task(id);
                 let src = cache.resolve(s, m).await?.asset;
@@ -196,8 +211,9 @@ impl Seed {
                     c.in_frame = start;
                     t.clips.push(c);
                 }
-                Ok(t)
+                t
             }
-        }
+        };
+        Ok(Project::new(timeline))
     }
 }

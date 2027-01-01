@@ -1,4 +1,4 @@
-//! Minimal Chromium client for dedicated, visible frameflow windows only.
+//! Minimal Chromium client for dedicated frameflow windows and isolated drawing stages.
 //! We only connect to the child we launched. Never attach to a user's open
 //! default browser or read/export site credentials.
 use anyhow::{Context, Result, bail, ensure};
@@ -64,7 +64,6 @@ pub(super) struct Browser {
     child: Option<Child>,
     endpoint: Option<(u16, String)>,
     tabs: HashMap<Uuid, String>,
-    #[cfg(test)]
     pub headless: bool,
 }
 
@@ -140,7 +139,6 @@ impl Browser {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        #[cfg(test)]
         if self.headless {
             cmd.args([
                 "--headless=new",
@@ -226,7 +224,6 @@ impl Browser {
         Ok(tab)
     }
 
-    #[cfg(test)]
     pub async fn close(&mut self) {
         if let Ok(mut tab) = self.connect().await {
             let _ = tab.call("Browser.close", json!({})).await;
@@ -241,6 +238,63 @@ pub(super) struct Tab {
     ws: WebSocketStream<TcpStream>,
     seq: u64,
     session: Option<String>,
+}
+
+/// A separate, ephemeral offline renderer. Never receives a publication profile,
+/// a remote URL, a script from the caller or a handle to an existing browser.
+pub(in crate::studio) struct DrawingStage {
+    browser: Browser,
+    tab: Tab,
+    _temp: tempfile::TempDir,
+}
+
+impl DrawingStage {
+    pub async fn open() -> Result<Self> {
+        let temp = tempfile::tempdir()?;
+        let mut browser = Browser {
+            headless: true,
+            ..Default::default()
+        };
+        let mut tab = browser
+            .new_page(&temp.path().join("stage"), "about:blank", None)
+            .await?;
+        let init = tab
+            .call(
+                "Runtime.evaluate",
+                json!({
+                    "expression":include_str!("../../../web/director/paint.js")
+                }),
+            )
+            .await?;
+        ensure!(init.get("exceptionDetails").is_none(), "动画画布初始化失败");
+        Ok(Self {
+            browser,
+            tab,
+            _temp: temp,
+        })
+    }
+
+    pub async fn frames(&mut self, batch: Value) -> Result<Vec<String>> {
+        let reply = self
+            .tab
+            .call(
+                "Runtime.evaluate",
+                json!({
+                    "expression":format!("FrameflowInk.frames({batch})"),
+                    "returnByValue":true
+                }),
+            )
+            .await?;
+        ensure!(
+            reply.get("exceptionDetails").is_none(),
+            "画布绘制失败，请检查镜头数据"
+        );
+        Ok(serde_json::from_value(reply["result"]["value"].clone())?)
+    }
+
+    pub async fn close(&mut self) {
+        self.browser.close().await;
+    }
 }
 
 impl Tab {

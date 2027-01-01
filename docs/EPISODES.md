@@ -61,11 +61,68 @@
 
 点主轨片段或附加声音片段，在属性里填写「声音角色」，例如口播、按键声、环境声。短 ID 的前缀 A 表示本机音频，M 表示素材，T 表示任务。表内使用 30 fps 帧号和左闭右开的区间，同名素材可按短 ID 区分。表格里的危险公式前缀会加单引号，原始标签以工程 JSON 为准。
 
+### 用 Agent 保存交接文件
+
+先等 `export_timeline` 或 `timeline export --wait` 返回 `ready`。下面使用**成片任务的 `id`**，可以从 `list_tasks` 或 `frameflow list --stage ready` 查到。选择带有相同 `project_id` 和 `revision` 的时间线成片，每个原始画幅选一个任务。
+
+| 目的 | CLI | MCP 的 `save_handoff` 参数 |
+| --- | --- | --- |
+| 只取一份台词 | `frameflow timeline handoff <任务A> --output 台词.srt` | `{"tasks":["<任务A>"],"output":"台词.srt"}` |
+| 合并两个画幅 | `frameflow timeline handoff <任务A> <任务B> --output 交接.zip` | `{"tasks":["<任务A>","<任务B>"],"output":"交接.zip"}` |
+
+将占位符换成实际的 UUID。输出路径相对于 CLI 或 MCP 进程的工作目录，建议传入已有目录下的新文件绝对路径。成功后读取 `output_path`、`bytes`、`format` 和 `tasks`。下载完成前不会写入目标文件，已有文件不会被覆盖。
+
+- `.srt` 只接受一条任务，包含隐藏的主轨台词。没有台词时会报错。
+- `.zip` 可选 1–3 个画幅，内容见上表。若任务后来又转码，包内仍为导出时的原画幅。改稿或撤销也不会改变已导出的字幕。
+- 这两个入口只保存本地文件，不上传或附带源素材。需要在其他电脑上继续剪辑时，使用下方的附源素材方式。
+
+网页下载时会核对文件类型、所选任务和是否附带源素材。CLI 和 MCP 保存 ZIP 前还会逐项读取并核对 CRC、文件是否为空、画幅目录和工程快照，确保所有画幅来自同一工程的同一版本。大文件需要多一次本机读取。发现内容不符会报 `invalid_response`，不会保留目标文件。这一步不解码视频。
+
+交接响应头 `X-Frameflow-Handoff-Tasks` 按请求顺序列出任务编号，以英文逗号分隔。`X-Frameflow-Include-Sources` 只在附源素材 ZIP 中为 `true`。旧服务若同时缺少这两个响应头，CLI 和 MCP 仍可下载并检查 ZIP 内容，但无法通过响应头确认任务编号。需要核对编号时请使用同一新版客户端和服务。
+
 ### 换机继续剪
 
-1. 在单条成片卡展开「交接文件」，下载「附源素材 ZIP」。它会带上所有被引用的完整素材，包括剪掉的内容、隐藏片段和未使用的原声。请在分享前核对授权和隐私。
-2. 在另一资料库的「时间线剪辑」首页点「重连交接 ZIP」，选原样下载的完整包。默认接收上限为 2,048 MiB，可用 `UPLOAD_MAX_MIB` 调整，最高 16,384 MiB。保持 ZIP 原样，避免再次压缩。
-3. 重连会给素材分配新编号、核对时长和画幅并新建 v1 工程。它只恢复导出时的剪辑，不带历史、试剪对话、其他任务或模型配置。需要回到原机时可继续使用原工程。
+1. 打开「时间线剪辑 → 版本」。选「打包当前版」，或在要接着剪的命名版本下点「打包这版」。核对版本、素材名和大小。只要主轨已有内容，就能直接打包，无需渲染。若还要附上成片和交接表，也可以在单条成片卡展开「交接文件」，下载「附源素材 ZIP」。
+2. **先核对原件的授权与隐私。** 两种方式都会带上所选剪法引用的完整源文件，包括未剪入的画面、原声和隐藏轨道。工程快照会保留字幕、文案、素材名和来源信息。仅需交成片时，请选上方的普通交接包。
+3. 在另一资料库的「时间线剪辑」首页点「重连工程或交接 ZIP」，选原样下载的完整包。默认接收上限为 2,048 MiB，可用 `UPLOAD_MAX_MIB` 调整，最高 16,384 MiB。清单显示的是源素材总大小，实际 ZIP 还会包含工程快照和文件清单。大文件可以用下方命令流式保存。
+4. 服务重新分配素材编号，核对画幅、时长和音轨后新建 v1 工程。原剪辑、字幕、图层、关键帧和混音参数随工程保留。画面批注、历史、其他命名版本、试剪对话、其他任务和模型配置留在原资料库。每次重连都会另建工程，如遇中断，先在工程库查找。
+
+#### 命令行和 MCP
+
+假设当前工程为 v9，需要带走命名版本 v5。将下方的工程编号和路径换成实际值。打包当前剪辑时，两步都省略 `--saved-revision 5`。
+
+```sh
+frameflow timeline pack <工程编号> 9 --saved-revision 5 --dry-run
+frameflow timeline pack <工程编号> 9 --saved-revision 5 --output coast-v5.zip --rights-confirmed
+```
+
+第一步只读素材清单。网页、CLI 和 MCP 会核对工程编号、当前版本、所选版本、素材数量与字节总数。网页每次重新预检都会清除上一次的勾选，即使新预检失败也需要重新确认。CLI 或 MCP 收到不匹配的清单时返回 `invalid_response`。请先核对工作台地址与版本，再重新预检。
+
+第二步仅在授权覆盖完整源文件时执行，使用尚不存在的输出路径。网页在写入前检查 ZIP 类型和响应头 `X-Frameflow-Project-Id`、`X-Frameflow-Cut-Revision`。CLI 和 MCP 会在保存前打开 ZIP 核对快照与原件。收到包后可在没有启动工作台的情况下做本地检查。
+
+```sh
+frameflow timeline relink coast-v5.zip --dry-run
+```
+
+核对 `project_id`、`cut_revision`、`frames`、`source_count` 和 `sha256_verified`。新工程包的校验应为 `true`。旧式附源素材交接包没有 SHA-256 清单，会返回 `false`。离线检查读取工程与原件，未解码视频，也不校验旧交接包的成片。校验值用于检查传输完整性，文件来源需另行确认。
+
+若 ZIP 含有重名文件或目录记录不一致，离线检查和实际重连都会拒绝导入。请从原工程重新打包，避免在旧 ZIP 里追加或替换同名文件。
+
+在接收机启动目标工作台，核对 `health` 里的 `data_dir_absolute`。获得导入授权后再将整个 ZIP 发送给该工作台。
+
+```sh
+frameflow health
+frameflow timeline relink coast-v5.zip --rights-confirmed
+```
+
+CLI 和 MCP 导入后只返回新工程摘要。旧服务可能已导入成功却返回了完整工程。如果遇到 `invalid_response` 并带有 `project_id`，先用 `frameflow timeline show` 或 `list_timelines` 查找这个编号，避免再次导入同一包。
+
+| 操作 | MCP 工具 | 参数 |
+| --- | --- | --- |
+| 预检所选版本 | `pack_timeline` | `{"id":"<工程编号>","revision":9,"saved_revision":5,"dry_run":true}` |
+| 保存新 ZIP | `pack_timeline` | `{"id":"<工程编号>","revision":9,"saved_revision":5,"output":"coast-v5.zip","rights_confirmed":true}` |
+| 接收端离线检查 | `relink_timeline` | `{"file":"coast-v5.zip","dry_run":true}` |
+| 导入并取新工程编号 | `relink_timeline` | `{"file":"coast-v5.zip","rights_confirmed":true}` |
 
 ## 开发复核
 
@@ -81,7 +138,8 @@
 | 按画幅导出 | `POST /timelines/{id}/export`，用相同的 `revision`、`rights_confirmed` 和各自的 `aspect` 分别提交。缺省沿用当前画幅 |
 | 下载交接文件 | `GET /edits/{成片任务编号}/handoff/{文件名}`，支持上表中除 MP4 外的文件 |
 | 一次下载成片和交接文件 | `POST /edits/handoff.zip`，参数 `{"tasks":["成片任务编号1","成片任务编号2"]}`。选择同一工程、同一版的 1–3 个不同画幅。各目录内的 MP4 文件名均为 `video.mp4`。附源素材传 `include_sources:true`，限单个画幅 |
-| 重连附源素材包 | `POST /edits/relink?rights_confirmed=true`，请求体直接传 ZIP 字节，成功后返回独立工程 |
+| 打包可编辑工程 | `POST /timelines/{id}/pack`，必传当前 `revision`，可选 `saved_revision`。传 `dry_run:true` 只读素材清单。保存时去掉 `dry_run`，加 `rights_confirmed:true`，响应为 ZIP |
+| 重连工程或附源素材包 | `POST /edits/relink?rights_confirmed=true`，请求体直接传 ZIP 字节，成功后返回独立工程。可加 `&summary=true` 只取工程摘要 |
 
 以下测试在临时目录和本机端口运行。需要 Python、requests、FFmpeg、FFprobe，浏览器测试另需 Playwright 和可用浏览器。在 Windows 下可将 `FRAMEFLOW_BROWSER` 设为 `msedge`。前两项测试自行生成素材。可选的试剪复核需要另备包含合成普通话与模拟录屏的试剪包，预设标记来自核对单，不用于推断真实创作者的节省时间。
 

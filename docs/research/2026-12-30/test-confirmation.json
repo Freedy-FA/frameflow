@@ -1,0 +1,32 @@
+{
+  "sha256": "7c2a8e8d0edd24c730bc4f2909cb93b4d86c835237523196100a74ec196da3f0",
+  "named_version_ui": {
+    "version_reopened": true,
+    "original_intact": true,
+    "new_id": true,
+    "clip_1_unchanged": true,
+    "clip_2_replaced": true,
+    "title": "已审 · 第一期",
+    "captions": [
+      "固定开场",
+      "第一期结论"
+    ],
+    "volumes": [
+      0,
+      0
+    ],
+    "description": "第一期的说明",
+    "tags": [
+      "第一期"
+    ]
+  },
+  "test-tree_same_except_sha256": true,
+  "test-handoff_same_except_sha256": true,
+  "source_sha256": {
+    "web/editor.js": "55a5434be6ef6f8c2501a767ee4952ff21202aa046889ea863d0a51ae1d50e68",
+    "web/studio.js": "d17bac3eff5e6238cd0e70ed9bee20bef6b4f66dfedb12476a0fbebed59d79dd",
+    "src/studio/editor/seed.rs": "56047205f7c287b02f822cb1f0c14903236b3c44b523e0f94366bafa563acded",
+    "src/studio/editor/precision.rs": "fb08b43b58ff907b02a5aa81a499ad3c6e609dc867243be745b3029eb4a13dbc",
+    "src/materials.rs": "5581f1c9217b95c62819053bfd3c173d4f677558737fd6b64aedc2907740ed63"
+  }
+}

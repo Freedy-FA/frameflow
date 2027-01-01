@@ -1,0 +1,191 @@
+{
+  "material": {
+    "camera": {
+      "studio_words": {
+        "filled": 0,
+        "correct": 0,
+        "observed": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      },
+      "rough_words": {
+        "filled": 0,
+        "correct": 0,
+        "observed": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      },
+      "rough_no_words": {
+        "filled": 7,
+        "correct": 7,
+        "observed": [
+          "红色",
+          "绿色",
+          "蓝色",
+          "黄色",
+          "青色",
+          "品红",
+          "白色"
+        ]
+      }
+    },
+    "descriptive": {
+      "studio_words": {
+        "filled": 7,
+        "correct": 7,
+        "observed": [
+          "红色",
+          "绿色",
+          "蓝色",
+          "黄色",
+          "青色",
+          "品红",
+          "白色"
+        ]
+      },
+      "rough_words": {
+        "filled": 7,
+        "correct": 7,
+        "observed": [
+          "红色",
+          "绿色",
+          "蓝色",
+          "黄色",
+          "青色",
+          "品红",
+          "白色"
+        ]
+      },
+      "rough_no_words": {
+        "filled": 7,
+        "correct": 7,
+        "observed": [
+          "红色",
+          "绿色",
+          "蓝色",
+          "黄色",
+          "青色",
+          "品红",
+          "白色"
+        ]
+      }
+    },
+    "misleading": {
+      "studio_words": {
+        "filled": 7,
+        "correct": 0,
+        "observed": [
+          "白色",
+          "红色",
+          "绿色",
+          "蓝色",
+          "黄色",
+          "青色",
+          "品红"
+        ]
+      },
+      "rough_words": {
+        "filled": 7,
+        "correct": 0,
+        "observed": [
+          "白色",
+          "红色",
+          "绿色",
+          "蓝色",
+          "黄色",
+          "青色",
+          "品红"
+        ]
+      },
+      "rough_no_words": {
+        "filled": 7,
+        "correct": 7,
+        "observed": [
+          "红色",
+          "绿色",
+          "蓝色",
+          "黄色",
+          "青色",
+          "品红",
+          "白色"
+        ]
+      }
+    }
+  },
+  "timing": {
+    "before": {
+      "main_frames": 120,
+      "line3_frame": 75,
+      "overlay_frame": 75,
+      "delta": 0
+    },
+    "cut": {
+      "main_frames": 90,
+      "line3_frame": 45,
+      "overlay_frame": 75,
+      "delta": 30,
+      "gold_visible_at_1.7s_2.7s": [
+        false,
+        true
+      ]
+    },
+    "manual_realign": {
+      "main_frames": 90,
+      "line3_frame": 45,
+      "overlay_frame": 45,
+      "delta": 0,
+      "gold_visible_at_1.7s_2.7s": [
+        true,
+        false
+      ]
+    }
+  },
+  "aspect": {
+    "before": {
+      "aspect": "vertical",
+      "scenes": 7,
+      "line_kept": true,
+      "material_links": 7
+    },
+    "back": {
+      "aspect": "vertical",
+      "scenes": 7,
+      "line_kept": true,
+      "material_links": 7
+    },
+    "after": {
+      "aspect": "square",
+      "scenes": 0,
+      "line_kept": false,
+      "material_links": 0
+    },
+    "refresh": {
+      "aspect": "square",
+      "scenes": 0,
+      "line_kept": false,
+      "material_links": 0
+    },
+    "native_dialogs": [],
+    "library_count": 7
+  },
+  "editor": {
+    "before": "vertical",
+    "after": "square",
+    "clips": 7,
+    "all_clips_identical": true,
+    "line_kept": true
+  },
+  "tested_build_sha256": "4f70898950387bddeb0994623a236d0a54b86c0b3645829ad5c4cd02a290862a"
+}

@@ -8,6 +8,7 @@ mod rhythm;
 mod settings;
 mod skills;
 mod studies;
+mod trends;
 
 use crate::{
     AppState, materials,
@@ -82,6 +83,7 @@ pub fn routes() -> Router<AppState> {
         .merge(skills::routes())
         .merge(rhythm::routes())
         .merge(studies::routes())
+        .merge(trends::routes())
         .route("/settings", get(read_settings).post(save_settings))
         .route("/test", post(test))
         .route("/style", post(style))
@@ -102,6 +104,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .nest("/api/studio", api)
         .merge(editor::assets())
+        .merge(trends::assets())
         .route(
             "/assets/drafts.js",
             get(|| async {
@@ -126,6 +129,15 @@ pub fn routes() -> Router<AppState> {
                 (
                     [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
                     include_str!("../../web/episodes.js"),
+                )
+            }),
+        )
+        .route(
+            "/assets/stickman.jpg",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "image/jpeg")],
+                    include_bytes!("../../web/stickman/strip.jpg").as_slice(),
                 )
             }),
         )
@@ -342,6 +354,8 @@ pub struct Production {
     pub report: ai::Report,
     pub topic: String,
     pub notes: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trend: Option<trends::Origin>,
     pub level: String,
     pub plan: ai::Plan,
     pub aspect: String,
@@ -360,6 +374,9 @@ struct Create {
 async fn start(s: &AppState, r: Create, cfg: &Settings) -> Result<(VideoTask, materials::Library)> {
     ensure!(r.submit.rights_confirmed, "请确认有权使用所选素材");
     let mut p = r.production;
+    if let Some(trend) = &p.trend {
+        trend.validate()?;
+    }
     let (rules, timing, _) = if p.level == "episode" {
         ensure!(
             p.local_only && p.references.is_empty() && p.skill.is_none(),

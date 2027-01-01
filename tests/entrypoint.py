@@ -47,9 +47,13 @@ if __name__ == "__main__":
         root = Path(tmp)
         assert subprocess.check_output([binary, "--version"], cwd=root, timeout=10).startswith(b"frameflow ")
         help_text = subprocess.check_output([binary, "--help"], cwd=root, timeout=10)
-        assert b"serve" in help_text and b"timeline" in help_text
+        assert all(command in help_text for command in (b"serve", b"timeline", b"import-audio", b"skill-materials"))
+        packs = subprocess.check_output([binary, "skill-materials", "--help"], cwd=root, timeout=10)
+        assert b"stickman" in packs and b"coast" in packs
+        audio = subprocess.check_output([binary, "import-audio", "--help"], cwd=root, timeout=10)
+        assert all(option in audio for option in (b"--kind", b"narration", b"music", b"--rights-confirmed"))
         timeline = subprocess.check_output([binary, "timeline", "--help"], cwd=root, timeout=10)
-        assert b"suggest" in timeline and b"compare-trials" in timeline
+        assert all(command in timeline for command in (b"suggest", b"compare-trials", b"handoff"))
         check(binary, root, [], {}, "data")
         check(binary, root, ["serve"], {"VIDEO_WORKBENCH_DATA": "旧工程"}, "旧工程")
         check(binary, root, [], {"FRAMEFLOW_DATA": "新目录", "VIDEO_WORKBENCH_DATA": "unused"}, "新目录")

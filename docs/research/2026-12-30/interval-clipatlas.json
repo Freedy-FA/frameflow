@@ -1,0 +1,48 @@
+{
+  "revision": "ee9959ca8082a1b2d4fdbb4bb73b5fcc4edb608e",
+  "candidate": "supplied, no visual model",
+  "cases": {
+    "file_only": {
+      "action": "replaced",
+      "start_ms": 0,
+      "end_ms": 3000,
+      "event_overlap_ms": 0
+    },
+    "time_mark": {
+      "action": "replaced",
+      "start_ms": 23000,
+      "end_ms": 26000,
+      "event_overlap_ms": 1000
+    },
+    "wrong_mark": {
+      "action": "replaced",
+      "start_ms": 12000,
+      "end_ms": 15000,
+      "event_overlap_ms": 0
+    },
+    "occupied": {
+      "action": "replaced",
+      "start_ms": 24000,
+      "end_ms": 27000,
+      "event_overlap_ms": 1000
+    },
+    "too_long": {
+      "action": "replaced",
+      "start_ms": 22000,
+      "end_ms": 25000,
+      "event_overlap_ms": 0
+    },
+    "no_fit": {
+      "action": "unchanged"
+    },
+    "locked": {
+      "action": "blocked"
+    },
+    "rejected": {
+      "action": "unchanged"
+    },
+    "missing_file": {
+      "action": "unchanged"
+    }
+  }
+}

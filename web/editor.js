@@ -51,6 +51,7 @@
   let silence={min_ms:500,edge_ms:100,threshold_db:-45};
   let prior=[],priorCount=0,priorRounds=[],savedTrials=[],includeDialogue=false;
   let pendingSource=null,sourceScan=null,recording=null;
+  let keyClipboard=[];
   const pickedMedia=new Map();
   const locked=()=>layerIndex>=0&&focused()?.locked;
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -166,14 +167,24 @@
     b.disabled=true;
     try{
       const file=b.dataset.handoff,name=b.closest("[data-export-name]").dataset.exportName;
-      const portable=file==="portable";
+      const portable=file==="portable",zip=file==="zip"||portable;
       if(portable&&!confirm("将附上工程引用的完整素材，包括未剪入的画面、原声、隐藏轨道。请确认有权分享全部素材。继续下载到本机？"))return;
-      const res=file==="zip"||portable?await fetch("/api/studio/edits/handoff.zip",{
+      const res=zip?await fetch("/api/studio/edits/handoff.zip",{
         method:"POST",headers:{...headers,"Content-Type":"application/json"},
         body:JSON.stringify({tasks:b.dataset.job.split(","),include_sources:portable})
       }):await fetch("/api/studio/edits/"+encodeURIComponent(b.dataset.job)+"/handoff/"+encodeURIComponent(file),{headers});
       if(!res.ok)throw Error((await res.json()).error||"无法下载交接文件");
-      download(await res.blob(),portable?"zip":file,portable?name+" · 含源素材":name);
+      const mime=zip?"application/zip":file.endsWith(".tsv")?"text/tab-separated-values":
+        file==="subtitles.srt"?"application/x-subrip":file==="project.json"?"application/json":"text/plain";
+      if(res.status!==200||res.headers.get("content-type")?.split(";")[0].trim().toLowerCase()!==mime||
+         res.headers.get("x-frameflow-handoff-tasks")!==b.dataset.job||
+         res.headers.get("x-frameflow-include-sources")!==String(portable)){
+        await res.body?.cancel();
+        throw Error("交接文件与所选任务或源素材范围不符，请重新加载后核对。");
+      }
+      const blob=await res.blob();
+      if(!blob.size)throw Error("交接文件为空，请核对原始成片。");
+      download(blob,portable?"zip":file,portable?name+" · 含源素材":name);
     }catch(error){if(dialog.open)message(error.message,true);else showToast(error.message,true);}
     finally{b.disabled=false;}
   });
@@ -237,6 +248,7 @@
       message("已新建独立工程 · 可按句试听、校对专名和配画面");
     }});
   window.episodeFromTask=task=>episodes.open({task});
+  window.episodeFromTrend=title=>episodes.open({title});
   document.querySelector("[data-start=episode]").onclick=()=>episodes.open();
   document.querySelector("[data-start=speech]").onclick=()=>episodes.open({speech:true});
   async function lobby(){
@@ -253,7 +265,7 @@
     dialog.innerHTML=`<div class="ed-lobby">
       <header><div><div class="eyebrow">frameflow / edit</div><h2>时间线剪辑</h2></div>${btn("close","×",'aria-label="关闭剪辑"',"ed-close")}</header>
       <section class="ed-create"><div><h3>从本机开始</h3><p>可以混剪视频和图片，原文件会保留。所有工程自动保存到本机。</p></div>
-      <div class="ed-row">${btn("episode","做下一期")}${btn("speech","剪口播")}${btn("blank","＋ 新建工程","","ed-go")}${file("json","导入工程",".json")}${file("relink","重连交接 ZIP",".zip")}</div></section>
+      <div class="ed-row">${btn("episode","做下一期")}${btn("speech","剪口播")}${btn("blank","＋ 新建工程","","ed-go")}${file("json","导入工程",".json")}${file("relink","重连工程或交接 ZIP",".zip")}</div></section>
       <div class="ed-lists"><section><h3>最近工程 <small>${projects.length}</small></h3>
         ${projects.map(p=>`<div class="ep-project"><button data-ed="open" data-id="${p.id}"><b>${esc(p.title)}</b><small>${shortDate(p.updated_at)} · ${p.count} 段 · ${time(p.frames)} · v${p.revision}</small></button>${btn("episode","做下一期",`data-from="${p.id}"`)}</div>`).join("")||"<p>新建工程，或从已有任务开始剪辑。</p>"}</section>
         <section><h3>从任务创建 <small>${tasks.length}</small></h3>
@@ -300,11 +312,13 @@
       <div class="ed-work">
         <aside class="ed-bank"><div class="ed-tabs">${btn("library","素材库")}${btn("tasks","任务原片")}</div>
           <div class="ed-tools">${file("materials","＋ 导入视频或图片",".mp4,.m4v,.avi,.mov,.mkv,.webm,.ogv,.ogg,.jpg,.jpeg,.png","multiple")}
+          ${btn("stickman","＋ 火柴人动画 · 6 段",'title="载入内置动画，保留时间线和已选素材"')}
           <input id="ed-search" aria-label="搜索剪辑素材" placeholder="搜索名称">
           <div class="ed-row ed-source-actions" hidden>${btn("batch-add","加入主轨","","ed-go")}${btn("batch-reset","清空")}${btn("cutaways","配画面")}</div></div>
           <div id="ed-media"></div></aside>
         <section class="ed-monitor">
           <div class="ed-strip"><select id="ed-quality" aria-label="预览方式">${choices({live:"实时播放",precise:"精确合成"},precise?"precise":"live")}</select>
+            ${btn("reviews","画面批注",'title="在当前帧或选区留下批注 (R)"')}
             <span id="ed-mode"></span><span id="ed-res"></span></div>
           <div id="ed-screen"><div id="ed-stage"><div id="ed-raw"></div><div id="ed-pip"></div><div id="ed-letters"></div>
           <video id="ed-movie" playsinline hidden></video></div></div>
@@ -333,8 +347,13 @@
     </div>`;
     monitor=new FrameflowMonitor({stage:$("#ed-stage"),asset,url,musicUrl:id=>root+route("/music/"+id),error:msg=>message(msg,true)});
     observer?.disconnect();
-    observer=new ResizeObserver(()=>{if(project&&$("#ed-screen"))fitScreen();});
+    observer=new ResizeObserver(entries=>{
+      if(!project||!$("#ed-screen"))return;
+      if(entries.some(e=>e.target.id==="ed-screen"))fitScreen();
+      if(entries.some(e=>e.target.id==="ed-tracks"))layoutReviewPins($(".ed-reviews"),project.review_pins,total(),time);
+    });
     observer.observe($("#ed-screen"));
+    observer.observe($("#ed-tracks"));
     $("#ed-movie").addEventListener("ended",()=>{if(playing&&loop){$("#ed-movie").currentTime=(range()?.start||0)/fps;$("#ed-movie").play().catch(()=>stop());}else{stop();seek(total()-1,true);}});
     $("#ed-movie").addEventListener("error",()=>{if(previewUrl){stop();message("浏览器无法播放 H.264，可直接导出后用本机播放器打开。",true);}});
   }
@@ -349,6 +368,7 @@
     $(".ed-bank .ed-tabs [data-ed=library]").classList.toggle("active",sourceTab==="library");
     $(".ed-bank .ed-tabs [data-ed=tasks]").classList.toggle("active",sourceTab==="tasks");
     const isTask=sourceTab==="tasks";
+    $(".ed-tools [data-ed=stickman]").hidden=isTask;
     $("#ed-media").innerHTML=(isTask?tasks:items).map((it,i)=>{
       const name=(isTask?it.title:it.name)||"未命名";
       if(!name.toLowerCase().includes(query.toLowerCase()))return "";
@@ -491,6 +511,14 @@
       `data-line="${i+1}" title="${esc(l.text)}" style="left:${pct(l.start)};width:${pct(l.end-l.start)}"`)).join("");
     let title='<div class="ed-rule">时间</div><div class="ed-mainrow">主轨</div><div>字幕</div>';
     let extra="";
+    const pins=project.review_pins||[];
+    const reviews=$('[data-ed="reviews"]');
+    reviews.textContent="画面批注"+(pins.length?" · "+pins.filter(r=>!r.resolved).length:"");
+    reviews.disabled=!n&&!pins.length;
+    if(pins.some(r=>!r.stale)){
+      title+="<div>批注</div>";
+      extra+='<div class="ed-lane ed-reviews"></div>';
+    }
     // Stack overlaps rather than obscuring selectable regions.
     for(const [kind,name] of Object.entries(layers)){
       const levels=[];
@@ -515,6 +543,7 @@
       <div class="ed-mainrow">${rows||"<span>从左侧添加视频或图片，也可以拖入素材</span>"}</div>
       <div class="ed-lane ed-text">${captions}</div>${extra}<div id="ed-needle"></div>`;
     $("#ed-scroll").onscroll=()=>{$("#ed-labels").style.transform=`translateY(-${$("#ed-scroll").scrollTop}px)`;};
+    layoutReviewPins($(".ed-reviews"),pins,n,time);
     $("#ed-scroll").onscroll();
     $("#ed-total").textContent=d.clips.length+" 段 · "+seconds(n)+" 秒";
     watchStrips();
@@ -621,15 +650,18 @@
     data.forEach((amp,x)=>{const h=Math.max(1,amp/255*80);ctx.fillRect(x,40-h/2,1,h);});
     position();
   }
-  async function renderPreview(ops,endpoint="/preview"){
+  async function renderPreview(ops,endpoint="/preview",saved_revision){
     const current=new AbortController(),cancel=$('[data-ed=abort]');
     const {signal}=current;
     controller=current;
     cancel.hidden=false;
     try{
       const response=await fetch(root+route(endpoint),{method:"POST",headers:{...headers,"Content-Type":"application/json"},
-        body:JSON.stringify({revision:project.revision,ops}),signal});
+        body:JSON.stringify({revision:project.revision,ops,saved_revision}),signal});
       if(!response.ok)throw Error((await response.json()).error||"无法生成预览");
+      if(saved_revision!=null&&response.headers.get("x-frameflow-saved-revision")!==String(saved_revision)){
+        throw Error("预览与所选命名版本不符，请重载工程。");
+      }
       const data=await response.blob();
       signal.throwIfAborted();
       return URL.createObjectURL(data);
@@ -669,18 +701,21 @@
     add(Math.max(0,at-fps),at);
     return at===plan.after&&windows.length>1?windows:[];
   }
-  async function audition(){
+  async function audition(saved=null){
     stop();
-    const plan=proposal;
-    const src=await renderPreview(plan.ops);
-    if(proposal!==plan){URL.revokeObjectURL(src);return;}
+    const here=project,plan=saved?null:proposal;
+    const src=await renderPreview(plan?.ops,"/preview",saved?.revision);
+    if(project!==here||(!saved&&proposal!==plan)){URL.revokeObjectURL(src);return;}
     const box=document.createElement("dialog");
     box.id="ed-audition";
-    box.setAttribute("aria-label","建议预览");
-    box.innerHTML=`<header class="ed-row"><h3>建议预览</h3><small>${plan.count} 段 · ${seconds(plan.after)} 秒 · 尚未保存</small></header>
+    const title=saved?"命名版本预览":"建议预览";
+    const info=saved?`v${saved.revision} · ${esc(saved.name)} · ${seconds(saved.frames)} 秒 · 只读`:
+      `${plan.count} 段 · ${seconds(plan.after)} 秒 · 尚未保存`;
+    box.setAttribute("aria-label",title);
+    box.innerHTML=`<header class="ed-row"><h3>${title}</h3><small>${info}</small></header>
       <video controls playsinline autoplay></video>
-      <div class="ed-row">${btn("back-to-plan","返回检查")}${btn("accept-plan","应用全部","","ed-go")}</div>`;
-    const video=box.querySelector("video"),windows=reviewWindows(plan);
+      <div class="ed-row">${saved?btn("back-to-plan","返回版本"):btn("back-to-plan","返回检查")+btn("accept-plan","应用全部","","ed-go")}</div>`;
+    const video=box.querySelector("video"),windows=saved?[]:reviewWindows(plan);
     if(windows.length){
       const tools=document.createElement("div");
       tools.className="ed-row";
@@ -772,6 +807,23 @@
     const prefix=media.music?"A":media.task?"T":"M";
     return `<label>声音角色 · ${prefix}-${esc(mediaId(media).slice(0,8))}<input type="text" name="audio_role" maxlength="32" value="${esc(c.audio_role||"")}" placeholder="${placeholder}"></label>`;
   }
+  function copyTools(c){
+    const knots=c.motion&&c.frames>1?[0,...(c.keys||[]).map(k=>k.at),c.frames-1]:[];
+    if(!knots.length&&!keyClipboard.length)return "";
+    return `<div class="ed-key-copy">
+      ${knots.length?`<small>勾选要复用的取景</small>
+        <div class="ed-row">${knots.map(at=>`<label class="ed-check"><input type="checkbox" data-copy-key="${at}" checked>${at===0?"起点":at===c.frames-1?"终点":time(at)}</label>`).join("")}</div>
+        ${btn("copy-keys","复制所选取景")}`:""}
+      <div id="ed-key-paste">${pasteTools()}</div>
+    </div>`;
+  }
+  function pasteTools(){
+    if(!keyClipboard.length)return "";
+    return `<small>已复制 ${keyClipboard.length} 个取景 · 相距 ${keyClipboard.at(-1).at} 帧</small>
+      <div class="ed-row">${btn("paste-keys","粘到播放头") }
+      ${keyClipboard.length>1?btn("fit-keys","适配整段"):""}${btn("clear-keys","清空复制")}</div>
+      <small>粘贴保留间距并避开首尾。整段适配会按片长缩放，仅适用于没有运镜的片段。先对比再应用。</small>`;
+  }
   function clipFields(c){
     const a=asset(c.media);
     return `<h3>片段 ${pad(selected())} <small>${a.frames?seconds(a.frames)+" 秒可用":"静态画面"}</small></h3>
@@ -795,11 +847,13 @@
       ${[["brightness","亮度",50],["contrast","对比度",100],["saturation","饱和度",100]].map(([k,label,max])=>
         `<label class="ed-slider">${label}<input type="range" name="grade_${k}" min="-${max}" max="${max}" value="${c.grade[k]}"><output>${c.grade[k]}</output></label>`).join("")}
       ${btn("grade-zero","重置调色")}</details>
-      <details class="ed-block" id="ed-key-form" ${c.keys?.length?"open":""}><summary>◆ 运镜关键帧 <small>${c.keys?.length||0} 个中间点</small></summary>
+      <details class="ed-block" id="ed-key-form" ${c.keys?.length||keyClipboard.length?"open":""}><summary>◆ 运镜关键帧 <small>${c.keys?.length||0} 个中间点</small></summary>
         <p class="ed-note">片内 <b id="ed-key-at"></b> · 移动播放头后调整取景</p>
         <div class="ed-grid ed-triple">${num("key_zoom","缩放 %",c.zoom,100,300,1)}${num("key_x","水平 %",c.x,0,100,1)}${num("key_y","垂直 %",c.y,0,100,1)}</div>
         <div class="ed-row">${btn("save-key","写入关键帧")}${btn("remove-key","移除")}</div>
+        ${!c.motion&&c.frames>=5&&c.zoom<300?`<div class="ed-row ed-paths">${btn("path","平滑推近")}${c.frames>=9?btn("path","推近回落"):""}<small>对比后应用</small></div>`:""}
         <div class="ed-row ed-knots">${[0,...(c.keys||[]).map(k=>k.at),...(c.frames>1?[c.frames-1]:[])].map(at=>btn("key-pos",time(at),`data-at="${at}"`)).join("")}</div>
+        ${copyTools(c)}
       </details>
       <label class="ed-check"><input type="checkbox" name="animate" ${c.motion?"checked":""}>镜头运动 · 从当前取景移动到片尾</label>
       <div class="ed-grid" id="ed-motion" ${c.motion?"":"hidden"}>
@@ -875,6 +929,7 @@
       case "caption_style":return "字幕 · "+(op.style.hidden?"隐藏":styles[op.style.preset]);
       case "mark":return n+" · 标记 "+op.text;
       case "keyframe":return n+" · "+time(op.at)+(op.camera?" 设置取景 "+op.camera.zoom+"%":" 删除关键帧");
+      case "paste_keys":return n+" · "+(op.fit?"适配整段":time(op.at)+" 粘贴")+" · "+op.keys.length+" 个取景";
       case "import_srt":return "替换主轨字幕，保留标题和音画";
       case "split":return `${n} · 在 ${seconds(op.at)} 秒分割`;
       case "move":return n+" → 第 "+op.to+" 段";
@@ -1446,16 +1501,84 @@
         <small>试试「剪掉第1句里的那个」或「批量剪掉『那个』」。可在文字稿中逐处调切点。</small>`:""}
       ${useModel?`<label class="ed-check"><input id="ed-dialogue" type="checkbox" ${includeDialogue?"checked":""}>附带逐句文字稿和时间码，允许建议按句剪除或重新编排</label>
         <label class="ed-check"><input id="ed-consent" type="checkbox">同意将本次要求、主轨参数、片段字幕与上面选中的内容发给所配模型，可能计费。不发送媒体、路径或素材编号。</label>`:
-        `<details class="ed-block ed-more-examples"><summary>更多本机指令</summary><div class="ed-row ed-examples">${["识别镜头","精简口播","全片去静音","金色字幕","配乐避让","按标记生成章节","片头标题 海岬的一天","全片叠化","推近到130%","全片模糊背景","全片鲜明","1.25倍速","只保留第1、3句","按第3、1、2句组片"].map(x=>btn("example",x)).join("")}</div>
+        `<details class="ed-block ed-more-examples"><summary>更多本机指令</summary><div class="ed-row ed-examples">${["识别镜头","精简口播","全片去静音","金色字幕","配乐避让","按标记生成章节","片头标题 海岬的一天","全片叠化","推近到130%","平滑推近到140%","推近回落","第2段套用第1段运镜","全片模糊背景","全片鲜明","1.25倍速","只保留第1、3句","按第3、1、2句组片"].map(x=>btn("example",x)).join("")}</div>
         <details class="ed-block" id="ed-silence"><summary>停顿检测设置</summary>
           <div class="ed-grid">${num("min_ms","最短停顿 ms",silence.min_ms,200,5000,1)}${num("edge_ms","两侧各留 ms",silence.edge_ms,0,1000,1)}${num("threshold_db","阈值 dB",silence.threshold_db,-70,-20,1)}</div>
           ${btn("example","去静音")} <small>仅分析所选段</small></details></details>`}
       ${btn("suggest","生成剪辑建议",clip()?"":"disabled","ed-go")}
     ${proposal?reviewPlan(proposal):""}`;
   }
+  function packSize(bytes){
+    const unit=bytes>=1073741824?3:bytes>=1048576?2:bytes>=1024?1:0;
+    return Number((bytes/1024**unit).toFixed(2))+" "+["B","KiB","MiB","GiB"][unit];
+  }
+  async function inspectPack(target){
+    const saved=target.closest("[data-saved]"),original=project;
+    const selection={revision:original.revision};
+    if(saved)selection.saved_revision=Number(saved.dataset.saved);
+    // Revoke the old selection even if this request later fails.
+    $("#ed-pack")?.remove();
+    const path=route("/pack");
+    message("正在核对该版本引用的源素材…");
+    const info=await request(path,{...selection,dry_run:true});
+    if(original!==project||!target.isConnected)return;
+    const cut=saved?original.versions.find(v=>v.revision===selection.saved_revision):original;
+    if(!cut||info?.dry_run!==true||info.id!==original.id||info.revision!==selection.revision||
+       (info.saved_revision??null)!==(selection.saved_revision??null)||info.cut_revision!==cut.revision||
+       info.frames!==cut.frames||info.aspect!==(saved?cut.aspect:cut.timeline.aspect)||
+       typeof info.title!=="string"||!Array.isArray(info.sources)||!info.sources.length||
+       info.source_count!==info.sources.length||!Number.isSafeInteger(info.source_bytes)||
+       info.sources.some(f=>typeof f?.name!=="string"||!Number.isSafeInteger(f.bytes)||f.bytes<=0)||
+       info.sources.reduce((n,f)=>n+f.bytes,0)!==info.source_bytes){
+      throw Error("素材清单与所选工程或版本不符，请重新加载后核对。");
+    }
+    const box=document.createElement("section");
+    box.id="ed-pack";
+    box.className="ed-block";
+    box.setAttribute("aria-label","工程包清单");
+    const label=saved?cut.name:"当前剪辑";
+    const large=info.source_bytes+info.snapshot_bytes>=info.local_upload_limit;
+    box.innerHTML=`<strong>${esc(label)} · v${info.cut_revision}</strong>
+      <p>${info.source_count} 份完整素材 · ${packSize(info.source_bytes)}</p>
+      <ul>${info.sources.map(f=>`<li><span>${esc(f.name)}</span><small>${packSize(f.bytes)}</small></li>`).join("")}</ul>
+      <small>含未剪入的画面、原声和隐藏轨道。仅带这版剪辑，不带成片、批注和历史。请在另一工作台用「重连工程或交接 ZIP」打开。</small>
+      ${large?`<p class="ed-error">素材已超过本机导入上限 ${packSize(info.local_upload_limit)}。请先核对接收端的上传上限。</p>`:""}
+      <label class="ed-check"><input type="checkbox">确认有权打包以上完整源素材</label>
+      <div class="ed-row">${btn("save-pack","下载工程 ZIP","disabled","ed-go")}${btn("cancel-pack","收起")}</div>`;
+    const consent=box.querySelector("input"),save=box.querySelector("[data-ed=save-pack]");
+    consent.onchange=()=>{save.disabled=!consent.checked;};
+    box.savePack=async()=>{
+      if(original!==project||!consent.checked)throw Error("请重新核对版本与素材。");
+      const name=info.title.replace(/[<>:"/\\|?*]/g,"_").slice(0,90)+" · v"+info.cut_revision+" · 工程";
+      // Keep large originals out of browser memory when the local file API is available.
+      const handle=info.source_bytes>=128*1024*1024&&window.showSaveFilePicker?
+        await window.showSaveFilePicker({suggestedName:name+".zip",types:[{description:"工程 ZIP",accept:{"application/zip":[".zip"]}}]}):null;
+      message("正在打包完整素材并生成校验清单…");
+      const res=await fetch(root+path,{method:"POST",headers:{...headers,"Content-Type":"application/json"},
+        body:JSON.stringify({...selection,rights_confirmed:true})});
+      if(!res.ok)throw Error((await res.json()).error||"工程打包失败");
+      if(res.status!==200||res.headers.get("content-type")?.split(";")[0].trim().toLowerCase()!=="application/zip"||
+         res.headers.get("x-frameflow-project-id")!==original.id||
+         res.headers.get("x-frameflow-cut-revision")!==String(info.cut_revision)){
+        await res.body?.cancel();
+        throw Error("下载内容与所选工程或版本不符，请重新加载后核对。");
+      }
+      if(handle)await res.body.pipeTo(await handle.createWritable());
+      else download(await res.blob(),"zip",name);
+      if(original===project){
+        box.remove();
+        message("已提交 v"+info.cut_revision+" 工程包下载。换机时请选择完整 ZIP。");
+      }
+    };
+    target.closest(".ed-row").after(box);
+    box.scrollIntoView({block:"nearest"});
+    consent.focus({preventScroll:true});
+    message();
+  }
   function versionPanel(){
     return `${btn("episode","按这期做下一期","","ed-go")}<small>沿用剪法与字幕样式，另选本期口播。另存工程会复制完整内容。</small>
-      ${project.based_on?`<small>源工程 · v${project.based_on.version??project.based_on.revision} <a href="#timeline/${project.based_on.id}" target="_blank" rel="noopener">打开上期 ↗</a></small>`:""}
+      ${project.based_on?`<small>源工程 · v${project.based_on.version??project.based_on.revision} <a href="#timeline/${project.based_on.id}" target="_blank" rel="noopener">打开源工程 ↗</a></small>`:""}
+      <div class="ed-row">${btn("pack","打包当前版",total()?"":"disabled")}<small>含源素材 · 无需导出成片</small></div>
       <h3>命名版本 <small>${project.versions.length} / 20</small></h3>
       <form id="ed-save-version"><input id="ed-version-name" aria-label="版本名" maxlength="60" placeholder="如 旁白原版" required>
       <button type="submit" class="ed-go">保留当前版</button></form>
@@ -1464,7 +1587,7 @@
         <b>${esc(v.name)}</b><small>v${v.revision} · ${shortDate(v.created_at)}${v.current?" · 与当前相同":""}</small>
         <p>${seconds(v.frames)} 秒 · ${v.count} 段 · ${aspect[v.aspect]}</p>
         <div class="ed-row ed-line-tools">${btn("compare-version","对比",total()&&v.frames?"":"disabled")}${btn("restore-version","恢复",v.current?"disabled":"")}${btn("branch-version","另存工程")}${btn("forget-version","移除")}</div>
-        ${btn("episode-version","按这版做下一期")}
+        <div class="ed-row">${btn("preview-version","合成预览",v.frames?'title="只读预览这版的画面与混音"':"disabled")}${btn("pack","打包这版",v.frames?"":"disabled")}${btn("episode-version","按这版做下一期")}</div>
       </article>`).join("")||'<p class="ed-note">试剪前可先保留一版，方便随时回来对照。</p>'}`;
   }
   // Only link A/B when we can follow the original sentence through every edit.
@@ -1476,7 +1599,7 @@
       else if(op.op==="move_line"){
         const [i]=lines.splice(op.line-1,1);
         if(op.to_end)lines.push(i);else lines.unshift(i);
-      }else if(!["caption_style","title","mark","layer","keyframe","set","canvas"].includes(op.op))return [];
+      }else if(!["caption_style","title","mark","layer","keyframe","paste_keys","set","canvas"].includes(op.op))return [];
     }
     if(lines.length!==next.transcript.length||lines.some((n,i)=>transcript()[n]?.text!==next.transcript[i].text))return [];
     return lines.map((n,i)=>[transcript()[n].start,next.transcript[i].start,n+1]);
@@ -1537,6 +1660,7 @@
       ${joins.length?`<div class="ed-row ec-jumps"><button type="button" id="ec-prev">上一处</button><b></b><button type="button" id="ec-next">下一处</button><button type="button" id="ec-replay">▶ 回听</button></div>`:""}
       <div class="ed-row">${paired?"":transport}
         ${pair?'<button type="button" class="ed-go ed-pair-resume"></button><button type="button" class="ed-pair-branch"></button>':""}
+        ${op?.op==="paste_keys"?'<button type="button" class="ed-go ed-apply-keys">应用运镜</button>':""}
         <button type="button" class="ed-return">${pair?"返回方案":"返回检查"}</button></div>
       <small class="ed-error" role="status"></small>`;
     dialog.append(box);box.showModal();
@@ -1639,6 +1763,15 @@
       pause();resize.disconnect();viewer.close();box.close();box.remove();compare=null;
     };
     compare={close,pause};
+    if(pick(".ed-apply-keys")){
+      pick(".ed-apply-keys").onclick=()=>{
+        close();
+        run("正在粘贴运镜…",async()=>{
+          if(project!==original||next.revision!==project.revision)throw Error("工程已更新，请重新对比。");
+          await change(changes.ops,{clip:op.clip-1,at:start});
+        });
+      };
+    }
     if(pair){
       const choose=action=>{
         const id=cut().trial.id;
@@ -2015,7 +2148,7 @@
     if(kind==="relink"){
       if(!confirm("将导入 ZIP 中的源素材并新建独立工程。请确认有权导入和编辑这些素材。"))return;
       const gen=epoch;
-      message("正在本机校验交接包、重连素材…");
+      message("正在本机校验 ZIP、重连素材…");
       const restored=await api("/api/studio/edits/relink?rights_confirmed=true",{method:"POST",headers:{...headers,"Content-Type":"application/zip"},body:files[0]});
       if(gen!==epoch)return;
       // The import has already committed. Reload must reopen this new project
@@ -2128,6 +2261,34 @@
       setTimeout(()=>pollExport(row,id,label),700);
     }catch(e){if(row.isConnected)message("请在任务队列核对导出状态 · "+e.message,true);}
   }
+  async function openReviews(focus){
+    stop();
+    const original=project,endpoint=root+route();
+    const {items:rows}=await request(route("?view=reviews&limit=100&revision="+original.revision));
+    if(original!==project)return;
+    FrameflowReviews({dialog,project,rows,head,focus,selection:range(),time,esc,endpoint,headers,
+      save:async review=>{
+        if((proposal||prior.length)&&!confirm("保存批注会更新工程版本并清除未应用的试剪建议。继续？"))return;
+        const response=await request(route("/reviews"),{revision:original.revision,review});
+        if(original!==project)return;
+        const pins=original.review_pins.filter(p=>p.id!==review.id);
+        if(response.item){
+          const {id,number,start,end,stale,resolved}=response.item;
+          pins.push({id,number,start,end,stale,resolved});
+        }
+        original.revision=response.revision;original.review_pins=pins;
+        prior=[];priorRounds=[];proposal=null;
+        $("#ed-version").textContent="本机已保存 · v"+project.revision;
+        tracks();fields();
+        return response;
+      },
+      jump:(row,frame)=>{
+        rangeIn=row.start;rangeOut=row.end;
+        seek(frame,true);tracks();
+        message("已选中批注 "+reviewLabel(row)+" · "+row.text);
+      }
+    });
+  }
   async function action(a,target){
     if(a==="close")return close();
     if(["episode","episode-version","speech"].includes(a)){
@@ -2139,6 +2300,19 @@
     if(a==="blank")return load({kind:"blank",title:"未命名剪辑",aspect:"vertical"});
     if(a==="task")return load({kind:"task",id:tasks[+target.dataset.n].id});
     if(a==="library"||a==="tasks"){sourceTab=a;bank();return;}
+    if(a==="stickman"){
+      const gen=epoch;
+      message("正在载入火柴人动画…");
+      const pack=await installSkillMaterials("stickman");
+      if(gen!==epoch)return;
+      const ids=new Set(pack.items.map(m=>m.id));
+      items=[...pack.items,...items.filter(m=>!ids.has(m.id))];
+      query=$("#ed-search").value="火柴人";
+      bank();
+      $("#ed-media").scrollTop=0;
+      message(`已载入 ${pack.items.length} 段火柴人动画。可选段、加入主轨或画中画。`);
+      return;
+    }
     if(a==="play")return play();
     if(a==="try-layer"){
       if(playing){stop();seek(head);return;}
@@ -2159,6 +2333,33 @@
     if(a==="grade-zero"){
       for(const el of $$(".ed-slider input")){el.value=0;el.dispatchEvent(new Event("input",{bubbles:true}));}
       return;
+    }
+    if(a==="path"){
+      if(dirty)throw Error("请先保存片段属性或当前关键帧。");
+      stop();
+      const original=project,at=base(chosen),prompt=target.textContent;
+      const plan=await request(route("/suggest"),{revision:original.revision,clip:selected(),playhead:at,prompt});
+      if(original!==project)return;
+      return reviewCut({ops:plan.ops},prompt,at);
+    }
+    if(["copy-keys","clear-keys","paste-keys","fit-keys"].includes(a)){
+      if(dirty)throw Error("请先保存片段属性或当前关键帧。");
+      stop();
+      if(a==="copy-keys"){
+        const frames=Array.from($$("[data-copy-key]:checked"),el=>Number(el.dataset.copyKey));
+        if(!frames.length)throw Error("请先勾选要复制的取景。");
+        keyClipboard=frames.map(at=>({at:at-frames[0],camera:FrameflowMonitor.camera(clip(),at)}));
+        $("#ed-key-paste").innerHTML=pasteTools();
+        message("运镜已复制 · 可切换片段或工程，刷新页面后清空");
+        return;
+      }
+      if(a==="clear-keys"){
+        keyClipboard=[];$("#ed-key-paste").replaceChildren();return;
+      }
+      const fit=a==="fit-keys",start=base(chosen);
+      if(!fit&&!inside(head))throw Error("播放头需在选中的片段内。");
+      const op={op:"paste_keys",clip:selected(),at:fit?0:head-start,keys:keyClipboard,fit};
+      return reviewCut({ops:[op]},describe(op),start+op.at);
     }
     if(a==="save-key"||a==="remove-key"){
       if(!inside(head))throw Error("播放头需在选中的片段内。");
@@ -2246,6 +2447,7 @@
       tab=a;fields();return;
     }
     switch(a){
+      case "reviews":return openReviews(target.dataset.note);
       case "group-bind":case "group-break":case "group-require":case "group-release":case "group-reset":
         return groupChange(a);
       case "group-assistant":
@@ -2345,18 +2547,20 @@
         if(a==="cut-line")return cutPlan([{start,end}],`剪掉「${transcript()[line-1].text}」`);
         return change([{op:"edit_line",line,text:""}],{tab:"transcript",at:start});
       }
-      case "compare-version":case "restore-version":case "branch-version":case "forget-version":{
+      case "pack":return inspectPack(target);
+      case "cancel-pack":return $("#ed-pack").remove();
+      case "save-pack":return $("#ed-pack").savePack();
+      case "preview-version":case "compare-version":case "restore-version":case "branch-version":case "forget-version":{
         const revision=Number(target.closest("[data-saved]").dataset.saved);
         const v=project.versions.find(v=>v.revision===revision);
+        if(a==="preview-version"){
+          message("正在合成命名版本，当前剪辑保持原样…");
+          await audition(v);
+          return message();
+        }
         const version={action:"restore",revision};
         if(a==="compare-version")return reviewCut({version},v.name);
-        if(a==="branch-version"){
-          const here=project;
-          const {timeline}=await request(route(),{revision:here.revision,version,dry_run:true});
-          if(here!==project)return;
-          timeline.title=Array.from(v.name+" · "+timeline.title).slice(0,120).join("");
-          return load({kind:"import",timeline});
-        }
+        if(a==="branch-version")return load({kind:"branch",id:project.id,revision:project.revision,saved_revision:revision});
         if(a==="forget-version"){
           if(!confirm(`移除命名版本「${v.name}」？移除后不能撤销。当前剪辑与素材会保留。`))return;
           version.action="forget";
@@ -2572,6 +2776,7 @@
   });
   dialog.addEventListener("input",e=>{
     const f=e.target;
+    if(f.hasAttribute("data-copy-key"))return;
     if(f.name==="animate"){
       $("#ed-motion").hidden=!f.checked;
       $$("#ed-motion input").forEach(field=>field.disabled=!f.checked);
@@ -2674,7 +2879,7 @@
     if(!project||e.target.closest("#ed-audition,#ed-source,#ed-compare,#ed-voice,#ed-phrase,#ed-cleanup")||e.target.matches("input,textarea,select")||busy||e.altKey)return;
     const mod=e.ctrlKey||e.metaKey,key=e.key.toLowerCase();
     const a=mod?key==="z"?(e.shiftKey?"redo":"undo"):key==="y"?"redo":null:
-      ({" ":"play",s:"split",i:"range-in",o:"range-out",m:"mark","[":"prev-mark","]":"next-mark",
+      ({" ":"play",s:"split",i:"range-in",o:"range-out",m:"mark",r:"reviews","[":"prev-mark","]":"next-mark",
         delete:tab==="transcript"?null:"delete",arrowleft:"prev",arrowright:"next"})[key];
     if(a){e.preventDefault();$(`[data-ed="${a}"]`)?.click();}
   });

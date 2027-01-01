@@ -16,6 +16,7 @@ import time
 from playwright.sync_api import sync_playwright
 
 from editor_smoke import server, check
+from mcp_session import rpc
 
 
 def exercise(exe, model, movie, output):
@@ -51,6 +52,18 @@ def exercise(exe, model, movie, output):
             assert len(lines) >= 2 and c.get(url).json() == p
             assert all(0 <= row["start"] < row["end"] <= p["frames"] for row in lines)
             assert proposal["project_id"] == p["id"]
+            # Keep the transcript local until the caller requests a page.
+            if exe.with_name("frameflow-mcp" + exe.suffix).is_file():
+                result, = rpc(exe, base, [
+                    ("transcribe_timeline", dict(req, id=p["id"], summary=True))
+                ], timeout=120)
+                assert not result["isError"], result
+                compact = result["structuredContent"]
+                assert compact["operation_types"] == ["import_srt"] and compact["proposal_id"]
+                assert compact["line_count"] == len(lines) and compact["revision"] == p["revision"]
+                assert not {"transcript", "ops", "rounds"}.intersection(compact)
+                assert c.get(url).json() == p
+                print("MCP transcription summary matches the CLI draft", flush=True)
             srt = root/"识别.SRT"
             srt.write_text(proposal["ops"][0]["srt"], encoding="utf-8-sig")
             assert run("apply", p["id"], "1", str(srt), "--dry-run")["transcript"] == lines

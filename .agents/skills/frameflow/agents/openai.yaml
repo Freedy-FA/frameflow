@@ -1,0 +1,3 @@
+interface:
+  display_name: "Frameflow 视频工作台"
+  short_description: "用本机 Frameflow 查素材、试剪口播、核对版本并导出交接文件"

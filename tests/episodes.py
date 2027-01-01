@@ -142,6 +142,8 @@ def run(root, c, base):
         post(c,bundle,400,tasks=invalid)
     grouped = c.post(bundle,json={"tasks":[alt["id"],task["id"]]})
     assert grouped.ok and grouped.headers["Content-Type"] == "application/zip"
+    assert grouped.headers["X-Frameflow-Handoff-Tasks"] == alt["id"] + "," + task["id"]
+    assert grouped.headers["X-Frameflow-Include-Sources"] == "false"
     with zipfile.ZipFile(BytesIO(grouped.content)) as z:
         assert z.testzip() is None and len(z.namelist()) == 14
         for render in (alt,task):
@@ -149,6 +151,8 @@ def run(root, c, base):
             assert z.read(folder+"video.mp4") == (root/render["file_path"]).read_bytes()
             for sidecar in ("subtitles.srt","review.txt","shots.tsv","markers.tsv","audio.tsv","project.json"):
                 item = c.get(prefix+"edits/"+render["id"]+"/handoff/"+sidecar)
+                assert item.headers["X-Frameflow-Handoff-Tasks"] == render["id"]
+                assert item.headers["X-Frameflow-Include-Sources"] == "false"
                 assert z.read(folder+sidecar) == item.content
     assert not c.get(task_url).json().get("publish_manifest")
     assert not alt.get("publish_manifest") and not alt.get("deliveries")

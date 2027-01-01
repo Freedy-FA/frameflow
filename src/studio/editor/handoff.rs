@@ -44,17 +44,45 @@ pub(super) async fn download(
         "shots.tsv" | "markers.tsv" | "audio.tsv" => "text/tab-separated-values; charset=utf-8",
         _ => "text/plain; charset=utf-8",
     };
-    Ok((
-        [
-            (header::CONTENT_TYPE, mime.to_owned()),
-            (
-                header::CONTENT_DISPOSITION,
-                format!("attachment; filename=\"{filename}\""),
-            ),
-        ],
-        bytes,
+    selected_response(
+        (
+            [
+                (header::CONTENT_TYPE, mime.to_owned()),
+                (
+                    header::CONTENT_DISPOSITION,
+                    format!("attachment; filename=\"{filename}\""),
+                ),
+            ],
+            bytes,
+        ),
+        &[id],
+        false,
     )
-        .into_response())
+}
+
+// Bind both the sidecar and ZIP responses to the selected exports. Keep the
+// files themselves unchanged for existing readers and offline imports.
+fn selected_response(
+    body: impl IntoResponse,
+    tasks: &[Uuid],
+    include_sources: bool,
+) -> Result<Response, Error> {
+    let ids = tasks
+        .iter()
+        .map(Uuid::to_string)
+        .collect::<Vec<_>>()
+        .join(",");
+    let mut response = body.into_response();
+    let headers = response.headers_mut();
+    headers.insert(
+        "x-frameflow-handoff-tasks",
+        ids.parse().context("成片任务编号无效")?,
+    );
+    headers.insert(
+        "x-frameflow-include-sources",
+        header::HeaderValue::from_static(if include_sources { "true" } else { "false" }),
+    );
+    Ok(response)
 }
 
 #[derive(Deserialize)]
@@ -77,11 +105,9 @@ struct Cut {
 
 // Check and open every original before sending the first byte. A later
 // transcode or change to a task's caption must not enter this archive.
-async fn select(s: &AppState, ed: &Editor, selection: Selection) -> Result<Vec<Cut>> {
-    let Selection {
-        tasks,
-        include_sources,
-    } = selection;
+async fn select(s: &AppState, ed: &Editor, selection: &Selection) -> Result<Vec<Cut>> {
+    let tasks = &selection.tasks;
+    let include_sources = selection.include_sources;
     ensure!(
         !include_sources || tasks.len() == 1,
         "附源素材时请单独选择一个画幅"
@@ -117,7 +143,7 @@ async fn select(s: &AppState, ed: &Editor, selection: Selection) -> Result<Vec<C
         let meta = movie.metadata().await?;
         ensure!(meta.is_file() && meta.len() > 0, "原始成片无效，请重新导出");
         let sources = if include_sources {
-            portable::originals(s, ed, &snap.timeline).await?
+            portable::originals(ed.cache.catalog(s, &snap.timeline).await?).await?
         } else {
             Vec::new()
         };
@@ -134,7 +160,7 @@ async fn select(s: &AppState, ed: &Editor, selection: Selection) -> Result<Vec<C
 
 // Apply back pressure while writing large MP4s. No temporary archive is
 // retained, and closing the browser request stops the writer.
-struct Chunks(mpsc::Sender<io::Result<Vec<u8>>>);
+pub(super) struct Chunks(mpsc::Sender<io::Result<Vec<u8>>>);
 impl IoWrite for Chunks {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
         self.0
@@ -184,27 +210,34 @@ pub(super) async fn bundle(
     Extension(ed): Extension<Editor>,
     Json(selection): Json<Selection>,
 ) -> Result<Response, Error> {
-    let cuts = select(&s, &ed, selection).await?;
+    let cuts = select(&s, &ed, &selection).await?;
+    let response = stream_zip("attachment; filename=\"handoff.zip\"", move |out| {
+        archive(out, cuts)
+    });
+    selected_response(response, &selection.tasks, selection.include_sources)
+}
+
+pub(super) fn stream_zip(
+    disposition: &'static str,
+    write: impl FnOnce(Chunks) -> Result<()> + Send + 'static,
+) -> Response {
     let (tx, rx) = mpsc::channel(4);
     tokio::task::spawn_blocking(move || {
-        if let Err(e) = archive(Chunks(tx.clone()), cuts) {
+        if let Err(e) = write(Chunks(tx.clone())) {
             let _ = tx.blocking_send(Err(io::Error::other(e)));
         }
     });
     let stream = futures_util::stream::unfold(rx, |mut rx| async move {
         rx.recv().await.map(|chunk| (chunk, rx))
     });
-    Ok((
+    (
         [
             (header::CONTENT_TYPE, "application/zip"),
-            (
-                header::CONTENT_DISPOSITION,
-                "attachment; filename=\"handoff.zip\"",
-            ),
+            (header::CONTENT_DISPOSITION, disposition),
         ],
         Body::from_stream(stream),
     )
-        .into_response())
+        .into_response()
 }
 
 fn short(media: Media) -> String {
@@ -397,7 +430,7 @@ fn files(snap: &Snapshot, package: Option<&VideoTask>, portable: bool) -> Result
     }
     checks.push_str("\n请回看成片，核对字幕、口播、证据画面、封面与素材授权。\nsubtitles.srt 只含主轨台词，包含被设为隐藏的字幕。\nmarkers.tsv 列出动作标记的绝对帧和镜内帧。audio.tsv 列出主轨和已启用附加声音的角色、素材短 ID、剪后位置和源入点。短 ID 前缀 A 为音频，T 为任务，M 为素材。\nshots.tsv 使用 30 fps，结束帧不计入。素材栏给出名称，精确引用、循环、变速、调色和动效见工程。\n");
     checks.push_str(if portable {
-        "本包包含完整源素材。换机时在时间线首页点「重连交接 ZIP」，导入完整 ZIP 新建工程。请核对素材授权后再分享。\n"
+        "本包包含完整源素材。换机时在时间线首页点「重连工程或交接 ZIP」，导入完整 ZIP 新建工程。请核对素材授权后再分享。\n"
     } else {
         "project.json 需同一工作台资料库才能继续剪辑，未打包原始素材。\n"
     });

@@ -1,0 +1,184 @@
+/* Discovery shares the workbench shell and keeps the studio draft mounted. */
+.sidebar { overflow-y:auto }
+.sidebar>* { flex-shrink:0 }
+.main-content.discovering > :not(.topbar,#trends,.footer),
+.main-content.discovering #refresh { display:none }
+.studio .trend-entry { display:inline-flex; align-items:center; color:#24472f; background:#e5f0d3; border-color:#cddcbd; font-size:13px; font-weight:600; text-decoration:none }
+.trend-credit { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; background:#eff3e7; border-radius:10px; padding:10px 14px; font-size:13px; margin:0 0 16px; color:#486047; overflow-wrap:anywhere }
+.trend-credit a { color:#254d2f; text-underline-offset:3px; font-size:13px }
+#trends { margin-top:25px; padding-bottom:14px }
+#trends button { font-family:inherit }
+#trends a { font-size:13px; text-decoration:none; font-weight:550 }
+#trends a:hover { text-decoration:underline; text-underline-offset:3px }
+.tr-head,.tr-tools,.tr-wrap,.tr-search,.tr-state,.tr-toolbar,.tr-sheet-head,.tr-info,.tr-source,.tr-look,.tr-secondary,#tr-kinds { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+.tr-head,.tr-state,.tr-toolbar,.tr-sheet-head,.tr-source { justify-content:space-between }
+.tr-head { margin-bottom:21px }
+.tr-head h1 { font-size:30px; line-height:1.25; margin:6px 0 0; font-weight:660 }
+.tr-tools .mini-button { display:flex; gap:6px; align-items:center; min-height:38px; padding:0 14px }
+.tr-tools a { margin-right:8px }
+#trends #tr-channels { width:auto; max-width:164px; font-size:13px; min-height:38px; margin:0; padding:6px 10px }
+#tr-channel { width:min(420px,95vw) }
+#tr-channel h2 { margin:0; font-size:19px }
+#tr-channel p { line-height:1.65; font-size:13px; color:#626d5f }
+#tr-channel footer { display:flex; align-items:center; justify-content:flex-end; gap:10px }
+#tr-channel [data-tr=remove-channel] { margin-right:auto; color:#9c4b2b }
+.tr-tools button[aria-pressed=true] { border-color:#adc199; background:#ebf4da; color:#24452e }
+#tr-saved[aria-pressed=true] svg,.tr-fav[aria-pressed=true] svg { fill:currentColor }
+.tr-filters,.tr-deck,#tr-brief { background:var(--card); box-shadow:var(--shadow); border:1px solid var(--border); border-radius:16px; min-width:0 }
+.tr-filters { padding:15px 20px 16px }
+.tr-strip { display:grid; grid-template-columns:43px 1fr; align-items:start; gap:5px; margin-bottom:7px }
+.tr-strip strong { color:#63675e; font-size:13px; line-height:31px }
+.tr-wrap { gap:5px }
+.tr-wrap button,#tr-kinds button,.tr-keytags button,.tr-select,.tr-fav,.tr-close { border:none; padding:0; cursor:pointer; background:transparent; color:inherit; font-size:13px }
+.tr-wrap button { padding:6px 11px; color:#51584d; border-radius:8px; min-height:31px }
+.tr-wrap button:hover,.tr-fav:hover,.tr-close:hover,.tr-keytags button:hover { background:#eff1e9 }
+.tr-wrap button[aria-pressed=true] { background:#e8f2d9; color:#23482d; font-weight:650 }
+#tr-topics [aria-pressed=true] { color:white; background:#254631 }
+.tr-search { border-top:1px solid #ebeae3; padding-top:13px; margin-top:12px; display:grid; grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) 158px max-content }
+#trends .tr-search :is(input,select),#trends #tr-sort,#trends #tr-dy-days { margin:0; font-size:13px; min-height:36px; padding:7px 10px; background:#fcfcf8 }
+#trends .tr-search label { position:relative; display:flex; align-items:center }
+#trends .tr-search label input { padding-left:36px }
+.tr-search svg { position:absolute; left:11px; color:#83897d; pointer-events:none }
+.tr-search button { color:#416337; padding:7px }
+.tr-filter-actions { display:flex; align-items:center; gap:2px }
+.tr-filter-actions [data-tr=channel] { border:1px solid #d4deca; border-radius:8px; background:#f2f7e9; font-weight:600; padding:7px 10px }
+.tr-state { align-items:flex-start; padding:12px 3px; font-size:12px; color:#686d62 }
+.tr-state details { flex:1; min-width:0 }
+.tr-state summary { color:#606759; font-weight:400 }
+.tr-state .warn,.tr-message { color:#9c4b2b }
+.tr-state label { display:flex; align-items:center; font-size:12px; font-weight:400; cursor:pointer; white-space:nowrap; gap:5px }
+.tr-state input { margin:0 }
+#tr-health { margin:8px 0; padding:10px 14px; background:var(--card); border:1px solid var(--line); border-radius:10px; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); gap:9px 15px }
+#tr-health strong,#tr-health span { display:block; overflow-wrap:anywhere }
+#tr-health strong { color:#334a34 }
+.tr-columns { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(325px,1fr); align-items:start; gap:17px }
+.tr-deck { overflow:hidden }
+.tr-toolbar { padding:10px 18px; gap:8px; border-bottom:1px solid var(--border) }
+#tr-kinds { gap:20px }
+#tr-kinds button { position:relative; padding:8px 0; color:#676c62; font-size:14px; font-weight:550 }
+#tr-kinds span { margin-left:6px; font:12px var(--mono) }
+#tr-kinds [aria-pressed=true] { color:var(--forest); font-weight:700 }
+#tr-kinds [aria-pressed=true]:after { content:""; background:#516f45; position:absolute; height:3px; border-radius:4px; left:0; right:0; bottom:-11px }
+#trends #tr-sort { width:auto; padding:5px 8px; min-height:33px; font-size:12px }
+#tr-tip:not(:empty) { padding:9px 18px; font-size:12px; background:#f7f7f0; color:#52644a }
+.tr-row { display:flex; align-items:flex-start; border-bottom:1px solid #ecebe4; padding-right:11px; gap:4px }
+.tr-row:last-child { border:0 }
+.tr-row:hover { background:#fafaf5 }
+.tr-row.selected { background:#f0f5e8; box-shadow:inset 3px 0 #638753 }
+.tr-select { display:grid; gap:6px; text-align:left; min-width:0; padding:15px 4px 15px 18px; flex:1 }
+.tr-select:focus-visible { outline-offset:-4px }
+.tr-info,.tr-meta,.tr-source { font-size:12px; line-height:1.6; color:#646d60; overflow-wrap:anywhere }
+.tr-info { gap:5px 9px }
+.tr-info em { font-size:11px; font-style:normal; color:#87672c }
+.tr-info .up { color:#a24122 }
+.tr-info .down { color:#4a6841 }
+.tr-info .tr-new { font-size:11px; font-weight:600; color:#a54320; background:#fff0df; padding:1px 6px; border-radius:5px; white-space:nowrap }
+.tr-detached { margin-bottom:12px; padding:8px 10px; background:#fff5e8; color:#80451c; font-size:13px; border-radius:8px; line-height:1.6 }
+.tr-info .tr-shared { display:inline-block; font-size:11px; border-radius:5px; padding:1px 6px; color:#3c5e2f; background:#e0eace; white-space:nowrap }
+.tr-peers:not(:empty) { display:flex; flex-wrap:wrap; gap:5px 12px; margin-top:8px; font-size:12px }
+.tr-peers:not(:empty)::before { content:"同题来源"; color:#666c5f }
+.tr-platform { font-weight:650; display:inline-flex; align-items:center; gap:6px; color:var(--tr-color) }
+.tr-platform:before { content:""; background:var(--tr-color); width:6px; height:6px; border-radius:20px }
+.tr-type { display:flex; align-items:center; gap:3px; margin-left:auto }
+.tr-type svg { width:12px; height:12px; stroke-width:2.1 }
+.tr-select strong { font-size:16px; font-weight:600; line-height:1.55; overflow-wrap:anywhere }
+.tr-fav,.tr-close { border-radius:8px; color:#737d6d; flex:none; width:32px; height:32px; display:grid; place-items:center }
+.tr-row .tr-fav { margin-top:9px }
+.tr-fav[aria-pressed=true] { color:#446a30 }
+.tr-blank { text-align:center; padding:42px 22px; color:var(--hint); font-size:14px; line-height:2 }
+#tr-more { margin:14px auto; display:block; min-width:155px }
+#tr-brief { position:sticky; top:14px; max-height:calc(100dvh - 28px); overflow:auto; scrollbar-width:thin }
+.tr-sheet { padding:16px 20px 20px; overflow-wrap:anywhere }
+.tr-sheet-head { gap:4px; flex-wrap:nowrap }
+.tr-sheet-head .tr-info { flex:1 }
+.tr-sheet h2 { font-size:19px; font-weight:650; line-height:1.5; margin:7px 0 }
+.tr-sheet .tr-source { gap:6px; margin:9px 0 0 }
+.tr-keytags:not(:empty) { display:flex; gap:7px; flex-wrap:wrap; margin-top:10px }
+.tr-keytags button { background:#eef0e8; color:#4a6344; padding:3px 8px; font-size:12px; border-radius:6px }
+.tr-compose { border-top:1px solid var(--border); padding-top:14px; margin-top:16px; display:grid; gap:11px }
+.tr-compose .tr-sheet-head h3 { margin:0; font-size:16px }
+.tr-secondary { display:grid; grid-template-columns:1fr 1fr }
+#trends .tr-sheet textarea { font-size:14px; min-height:52px; padding:7px 10px; line-height:1.5; margin-top:4px }
+.tr-find { margin-top:12px; border-top:1px solid var(--border); padding-top:11px; font-size:13px }
+.tr-look { margin:10px 0; gap:8px 15px }
+#tr-dy-dialog { width:min(620px,95vw); max-height:90dvh; padding:20px; overflow:auto }
+#tr-dy-heading { font-size:19px; margin:0 }
+#tr-dy-fields { padding:0; margin:14px 0; border:0; min-width:0; display:grid; grid-template-columns:auto minmax(0,1fr); gap:10px }
+#trends #tr-dy-fields :is(select,input,textarea) { margin:0; font-size:14px; min-width:0; padding:8px; width:100% }
+#tr-dy-fields [hidden] { display:none }
+.tr-dy-options,#tr-dy-note,#tr-dy-links { grid-column:1/-1 }
+.tr-dy-options { display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px }
+#tr-dy-status { font-size:13px; color:#355934; line-height:1.6; overflow-wrap:anywhere }
+#tr-dy-results article { border-top:1px solid var(--border); padding-top:12px; min-width:0; overflow-wrap:anywhere }
+#tr-dy-results strong { font-size:15px; font-weight:600; line-height:1.5 }
+#tr-dy-results .tr-look { margin:7px 0 }
+#tr-dy-results .tr-meta { margin-top:4px }
+#tr-player { width:min(450px,95vw); padding:16px }
+#tr-player iframe { width:100%; height:min(68dvh,680px); border:none; margin:8px 0; background:#111 }
+@media(max-width:560px) {
+  #tr-dy-dialog { padding:14px }
+  #tr-dy-fields { grid-template-columns:minmax(0,1fr) }
+  .tr-dy-options { gap:5px; grid-template-columns:1fr 1fr }
+  .tr-dy-options button { grid-column:1/-1 }
+}
+.tr-find small { display:block; margin:6px 0 10px }
+.tr-find label { display:block; margin-top:10px }
+.tr-find .tr-rights { display:flex; align-items:center; gap:7px; font-size:13px; font-weight:450; margin:12px 0 }
+#trends #tr-files { padding:8px; font-size:13px; max-width:100% }
+#trends #tr-rights { margin:0; flex:none; width:16px; height:16px }
+.tr-find .st-main { width:100% }
+.tr-find .text-button { margin:8px 0 0; line-height:1.6 }
+#tr-related:not(:empty),#tr-dy-results:not(:empty) { margin:12px 0; display:grid; gap:8px }
+#tr-related a,#tr-dy-results a { display:block }
+.tr-message:not(:empty) { padding:9px 11px; background:#fcf1e8; font-size:13px; border-radius:8px; margin-top:12px }
+.tr-close { display:none }
+#tr-mobile { padding:0; width:min(560px,96vw) }
+@media(max-width:1360px) {
+  .main-content.discovering { padding-left:32px; padding-right:32px }
+  #trends { margin-top:17px }
+  .tr-head { margin-bottom:15px }
+  .tr-tools .mini-button { padding:0 10px }
+  .tr-wrap button { padding:5px 8px }
+  .tr-columns { gap:12px; grid-template-columns:minmax(0,1.45fr) minmax(308px,1fr) }
+  .tr-sheet { padding:13px 15px 16px }
+  .tr-secondary { gap:6px }
+  .tr-secondary button { padding:0 6px }
+}
+@media(max-width:1050px) {
+  .tr-columns { display:block }
+  #tr-brief { display:none }
+  .tr-close { display:grid }
+  .tr-row.selected { background:transparent; box-shadow:none }
+}
+@media(max-width:740px) {
+  .main-content.discovering { padding-left:13px; padding-right:13px }
+  .tr-head { gap:12px; margin-bottom:14px }
+  .tr-head h1 { font-size:24px }
+  .tr-tools { gap:7px }
+  .tr-tools a { margin-right:2px }
+  .tr-tools .mini-button { font-size:12px; padding:0 9px; min-height:34px }
+  .tr-filters { padding:11px 12px }
+  .tr-strip { grid-template-columns:34px 1fr; gap:1px }
+  .tr-wrap { gap:2px }
+  .tr-wrap button { font-size:12px; padding:4px 7px; min-height:30px }
+  .tr-search { grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:7px; margin-top:7px; padding-top:9px }
+  .tr-search label { grid-column:1/-1 }
+  .tr-filter-actions { grid-column:1/-1; justify-content:flex-end; gap:6px }
+  .tr-search button { padding:3px 6px }
+  .tr-filter-actions [data-tr=channel] { padding:5px 9px }
+  #trends #tr-channels { order:1; font-size:12px; max-width:100%; min-height:34px }
+  .tr-state { display:grid; gap:6px }
+  #tr-kinds { gap:10px }
+  #tr-kinds button { font-size:13px }
+  #tr-kinds span { font-size:11px; margin-left:3px }
+  #trends #tr-sort { padding:4px; font-size:12px }
+  .tr-toolbar { padding:8px 11px }
+  .tr-row { padding-right:4px; gap:0 }
+  .tr-select { padding:12px 1px 12px 13px }
+  .tr-select strong { font-size:15px }
+  .tr-meta { font-size:11px }
+  .tr-info { gap:4px 6px }
+  .tr-type { margin-left:0 }
+  #tr-kinds [aria-pressed=true]:after { bottom:-8px }
+  #studio .trend-entry { font-size:12px }
+}

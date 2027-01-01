@@ -102,7 +102,7 @@ async fn shot(
     dims: (u32, u32),
     work: &Path,
     index: usize,
-    preview: bool,
+    output: Output,
 ) -> Result<()> {
     let (outer_w, outer_h) = dims;
     // Crop/animate within the foreground aperture. This keeps a portrait
@@ -192,8 +192,7 @@ async fn shot(
     }
     // Freeze only the previous displayed frame. Never read trimmed-out
     // source frames, or shorten the edit and move the voice mix or titles.
-    if let Some(name) = c.transition.filter().filter(|_| index > 0 && c.frames >= 2) {
-        let n = (c.frames / 2).min(c.transition_frames);
+    if let Some((name, n)) = c.incoming_transition(index) {
         cmd.args(["-sseof", "-0.12", "-i"])
             .arg(work.join(format!("v{}.mp4", index - 1)));
         let graph = format!(
@@ -209,6 +208,7 @@ async fn shot(
     } else {
         cmd.args(["-map", "0:v:0", "-vf", &vf]);
     }
+    let frames = output.limit(c.frames);
     cmd.args([
         "-an",
         "-sn",
@@ -216,9 +216,9 @@ async fn shot(
         "-map_metadata",
         "-1",
         "-frames:v",
-        &c.frames.to_string(),
+        &frames.to_string(),
     ]);
-    h264(&mut cmd, preview);
+    h264(&mut cmd, output != Output::Export);
     let log = execute(cmd.arg(work.join(format!("v{index}.mp4")))).await?;
     let actual = log
         .lines()
@@ -226,7 +226,7 @@ async fn shot(
         .next_back()
         .and_then(|s| s.trim().parse::<u32>().ok());
     ensure!(
-        actual == Some(c.frames),
+        actual == Some(frames),
         "可解码画面不足，请提前入点或更换素材"
     );
     Ok(())
@@ -319,7 +319,7 @@ pub(super) async fn audio(
     Ok(())
 }
 
-fn subtitles(t: &Timeline) -> Result<Option<String>> {
+pub(super) fn subtitles(t: &Timeline) -> Result<Option<String>> {
     let (w, h) = ffmpeg::dimensions(&t.aspect)?;
     let mut ass = finish::ass_header(w, h);
     let pos = t.total();
@@ -492,8 +492,25 @@ fn subtitles(t: &Timeline) -> Result<Option<String>> {
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Output {
     Preview,
+    /// Exclusive end on the current clock. Keep the original motion, fade,
+    /// transition and subtitle clocks even for a one-frame inspection.
+    Samples(u32),
     Export,
     Mix,
+}
+
+impl Output {
+    fn limit(self, frames: u32) -> u32 {
+        match self {
+            Self::Samples(end) => end.min(frames),
+            _ => frames,
+        }
+    }
+}
+
+pub(super) fn preview_size(aspect: &str) -> Result<(u32, u32)> {
+    let (w, h) = ffmpeg::dimensions(aspect)?;
+    Ok((w / 3, h / 3))
 }
 
 pub(super) async fn encode(
@@ -504,16 +521,20 @@ pub(super) async fn encode(
     output: Output,
     done: &AtomicUsize,
 ) -> Result<()> {
-    let preview = output == Output::Preview;
+    let preview = matches!(output, Output::Preview | Output::Samples(_));
+    let silent = matches!(output, Output::Samples(_));
     let mix_only = output == Output::Mix;
-    let (w, h) = ffmpeg::dimensions(&t.aspect)?;
-    let (w, h) = if preview { (w / 3, h / 3) } else { (w, h) };
-    let total = t.total();
+    let (w, h) = if preview {
+        preview_size(&t.aspect)?
+    } else {
+        ffmpeg::dimensions(&t.aspect)?
+    };
+    let total = output.limit(t.total());
     ensure!(total > 0, "请先添加一个主轨片段");
-    let use_sound = t
-        .clips
-        .iter()
-        .any(|c| c.volume > 0 && catalog[&c.audio().0].asset.has_audio);
+    let use_sound = !silent
+        && t.clips
+            .iter()
+            .any(|c| c.volume > 0 && catalog[&c.audio().0].asset.has_audio);
     let mut track = if use_sound {
         Some(fs::File::create(work.join("main.pcm")).await?)
     } else {
@@ -522,13 +543,22 @@ pub(super) async fn encode(
     let mut playlist = String::new();
     let mut end = 0;
     for (i, c) in t.clips.iter().enumerate() {
+        if end >= total {
+            break;
+        }
         let name = format!("v{i}.mp4");
-        end += c.frames;
+        let local = if silent {
+            Output::Samples(total - end)
+        } else {
+            output
+        };
+        let frames = local.limit(c.frames);
+        end += frames;
         if !mix_only {
-            shot(cfg, c, &catalog[&c.media], (w, h), work, i, preview)
+            shot(cfg, c, &catalog[&c.media], (w, h), work, i, local)
                 .await
                 .with_context(|| format!("第 {} 段画面", i + 1))?;
-            playlist.push_str(&format!("file '{name}'\nduration {}\n", sec(c.frames)));
+            playlist.push_str(&format!("file '{name}'\nduration {}\n", sec(frames)));
         }
         if let Some(file) = &mut track {
             audio(cfg, c, catalog, work, file, end)
@@ -557,6 +587,9 @@ pub(super) async fn encode(
         inputs += 1;
     }
     for l in active() {
+        if silent && matches!(l.content, Content::Sound { .. }) {
+            continue;
+        }
         if mix_only && !matches!(l.content, Content::Sound { .. }) {
             continue;
         }

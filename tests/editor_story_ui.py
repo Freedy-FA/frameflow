@@ -106,6 +106,31 @@ def run(root, c, base):
                 assert el("#ed-compare .ed-stage").bounding_box()["width"] > 100
             el(".ed-return").click()
             snap("versions")
+            # Live A/B uses no render. Explicit playback must use the old red
+            # opening, even though the current edit opens with the blue shot.
+            before = current()
+            assert not renders
+            with p.expect_request("**/preview") as preview:
+                click("preview-version")
+            assert preview.value.post_data_json == dict(revision=6, saved_revision=2)
+            movie = el("#ed-audition video")
+            movie.wait_for(timeout=60000)
+            assert "v2 · 初版" in el("#ed-audition header").inner_text()
+            assert not el("#ed-audition [data-ed=accept-plan]").count()
+            movie.evaluate("v=>{v.pause();v.currentTime=0.3}")
+            p.wait_for_function("""()=>{const v=document.querySelector('#ed-audition video');
+                return !v.seeking && v.readyState>=2 && v.videoWidth===640}""")
+            rgb = movie.evaluate("""v=>{
+                const c=document.createElement('canvas').getContext('2d');
+                c.drawImage(v,0,0);
+                return [...c.getImageData(40,40,1,1).data];
+            }""")
+            assert rgb[0] > 200 and rgb[2] < 50, rgb
+            snap("version-preview")
+            click("back-to-plan")
+            assert not el("#ed-audition").count() and current() == before
+            assert renders == [url + "/preview"]
+            renders.clear()
             click("restore-version")
             wait(7)
             assert current()["timeline"] == original["timeline"]
@@ -113,11 +138,20 @@ def run(root, c, base):
             wait(8)
             assert current()["transcript"][0]["text"] == "灯塔亮起来"
             click("versions")
-            click("branch-version")
+            before_branch = current()
+            with p.expect_request(lambda r: r.url.endswith("/timelines") and r.method == "POST") as fork:
+                click("branch-version")
             wait(1)
-            assert current()["revision"] == 8 and current()["versions"]
+            assert fork.value.post_data_json == dict(kind="branch", id=original["id"], revision=8, saved_revision=2)
+            assert current() == before_branch
             assert "初版" in el("#ed-title").input_value()
             assert len(c.get(base+"/api/studio/timelines").json()) == 2
+            copy_url = base + "/api/studio/timelines/" + p.url.split("#timeline/")[1]
+            copy = c.get(copy_url).json()
+            assert copy["based_on"] == dict(id=original["id"], revision=8, version=2)
+            assert copy["transcript"] == original["transcript"] and not copy["versions"]
+            click("versions")
+            assert el('#ed-fields a[href="#timeline/'+original["id"]+'"]').inner_text() == "打开源工程 ↗"
             click("home")
             el('[data-ed=open][data-id="'+original["id"]+'"]').click()
             wait(8)
@@ -125,6 +159,7 @@ def run(root, c, base):
             click("forget-version")
             wait(9)
             assert current()["versions"] == []
+            assert c.get(copy_url).json() == copy
             click("assistant")
             el("#ed-question").fill("竖屏；全片模糊背景；全片镜像；全片叠化")
             click("suggest")

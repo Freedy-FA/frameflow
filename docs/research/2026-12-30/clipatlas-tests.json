@@ -1,0 +1,20 @@
+{
+  "revision": "ee9959ca8082a1b2d4fdbb4bb73b5fcc4edb608e",
+  "python": "3.13.5",
+  "pytest": "9.0.3",
+  "opentimelineio": "0.18.1",
+  "pydantic": "2.12.5",
+  "passed": {
+    "tests/integrations/finecut/test_review_rematch.py": 3,
+    "tests/exports/test_otio.py": 13
+  },
+  "failed": 0,
+  "sha256": {
+    "clipatlas/integrations/finecut/review.py": "b92d0ded46f1a77ace62891cc72e08e633d1237e4e5a483c8ca3c3da2e29564d",
+    "clipatlas/integrations/finecut/candidate_bridge.py": "1d389d6c7e585df8b49ae01d334411fc082664ff9e62b0d565de21b76f523d1e",
+    "modules/finecut/finecut/editing.py": "5d6f7b878f0ff26766ca60788fb82287ff919ca2fa007e9cbb1e2b066fec583e",
+    "clipatlas/exports/otio.py": "6bc211dc5c0572fc65ba3a148b7eba5d3e87228b262c1e328aa31cd600a5f756",
+    "tests/integrations/finecut/test_review_rematch.py": "31bfdf51e7287a96dbd9e8c9e148496a7369f57635aceed7fd6226ae83f724cb",
+    "tests/exports/test_otio.py": "1c8d3b66d56c818b9edc3627544e4d9632eac5d67294016b080ed6e7fdecf35d"
+  }
+}

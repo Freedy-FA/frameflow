@@ -1,5 +1,6 @@
 //! Local video skills retain editorial rules and timing, never reference media.
 mod measured;
+mod packs;
 use super::{Answer, AppState, Error, ai};
 use anyhow::{Context, Result, ensure};
 use axum::{
@@ -16,6 +17,8 @@ use uuid::Uuid;
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/skills/measure", post(measured::measure))
+        .route("/skills/materials", post(packs::install))
+        .route("/skills/example", post(packs::coast_example))
         .route("/skills", get(list).post(create))
         .route("/skills/{id}", put(update).delete(remove))
         .route("/skills/{id}/markdown", get(export))
@@ -103,6 +106,8 @@ pub(super) struct Skill {
     pub aspect: String,
     pub level: String,
     pub timing: Vec<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    material_pack: Option<packs::Pack>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub markers: Vec<Action>,
     pub source_count: usize,
@@ -235,11 +240,13 @@ async fn custom(s: &AppState) -> Result<Vec<Skill>> {
     }
 }
 
+fn presets() -> Result<Vec<Skill>> {
+    Ok(serde_json::from_str(include_str!("presets.json"))?)
+}
+
 async fn all(s: &AppState) -> Result<Vec<Skill>> {
     let mut entries = custom(s).await?;
-    entries.extend(serde_json::from_str::<Vec<Skill>>(include_str!(
-        "presets.json"
-    ))?);
+    entries.extend(presets()?);
     Ok(entries)
 }
 
@@ -334,6 +341,7 @@ async fn create(State(s): State<AppState>, Json(input): Json<Input>) -> Answer<S
         aspect: input.aspect,
         level: input.level,
         timing: input.timing.unwrap_or(timing),
+        material_pack: None,
         markers: input.markers.unwrap_or_default(),
         source_count,
         updated_at: Some(Utc::now()),

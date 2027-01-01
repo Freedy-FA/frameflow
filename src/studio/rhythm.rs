@@ -13,37 +13,6 @@ pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/skills/rhythm", post(suggest))
         .route("/skills/preview", post(preview))
-        .route("/skills/example", post(example))
-}
-
-// These original stills are installed only by the example button. Reopening
-// the demo reuses the same seven media IDs, including after a partial import.
-async fn example(State(s): State<AppState>) -> Answer<Vec<materials::Material>> {
-    static INSTALL: Semaphore = Semaphore::const_new(1);
-    const IMAGES: [&[u8]; 7] = [
-        include_bytes!("../../web/coast/1.jpg"),
-        include_bytes!("../../web/coast/2.jpg"),
-        include_bytes!("../../web/coast/3.jpg"),
-        include_bytes!("../../web/coast/4.jpg"),
-        include_bytes!("../../web/coast/5.jpg"),
-        include_bytes!("../../web/coast/6.jpg"),
-        include_bytes!("../../web/coast/7.jpg"),
-    ];
-    let _guard = INSTALL.acquire().await.context("示例素材不可用")?;
-    let mut result = Vec::new();
-    for (i, bytes) in IMAGES.iter().enumerate() {
-        let id = Uuid::from_u128(0x323759f5_34ae_5a18_872e_5d6fda8d70b1 + i as u128);
-        result.push(
-            materials::Pending::bundled_image(
-                &s.config,
-                id,
-                format!("海岬的一天 · {:02}.jpg", i + 1),
-                bytes,
-            )
-            .await?,
-        );
-    }
-    Ok(Json(result))
 }
 
 fn median(mut values: Vec<f64>) -> f64 {

@@ -1,0 +1,258 @@
+{
+  "sha256": "5fe712b14a3513d1c92e67ddb4c3cdd89880a9be2303b994a8c56e04d79dbaf8",
+  "web": {
+    "default": {
+      "toggle_default": "true",
+      "linked": true,
+      "locked": false,
+      "line3_frame": 45,
+      "overlay_frame": 45,
+      "delta_frames": 0,
+      "spanning_title_start": 15,
+      "spanning_title_frames": 45,
+      "gold_visible_at_1_7s_and_2_7s": [
+        true,
+        false
+      ],
+      "undo_exact": true,
+      "preview_kept_revision": true,
+      "plan_mentions_linkage": true
+    },
+    "unlinked": {
+      "toggle_default": "true",
+      "linked": false,
+      "locked": false,
+      "line3_frame": 45,
+      "overlay_frame": 75,
+      "delta_frames": 30,
+      "spanning_title_start": 15,
+      "spanning_title_frames": 75,
+      "gold_visible_at_1_7s_and_2_7s": [
+        false,
+        true
+      ],
+      "undo_exact": true,
+      "preview_kept_revision": true,
+      "plan_mentions_linkage": true
+    },
+    "locked": {
+      "toggle_default": "true",
+      "linked": true,
+      "locked": true,
+      "line3_frame": 45,
+      "overlay_frame": 75,
+      "delta_frames": 30,
+      "spanning_title_start": 15,
+      "spanning_title_frames": 45,
+      "gold_visible_at_1_7s_and_2_7s": [
+        false,
+        true
+      ],
+      "undo_exact": true,
+      "preview_kept_revision": true,
+      "plan_mentions_linkage": true
+    }
+  },
+  "baseline": {
+    "material": {
+      "camera": {
+        "studio_words": {
+          "filled": 0,
+          "correct": 0,
+          "observed": [
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        "rough_words": {
+          "filled": 0,
+          "correct": 0,
+          "observed": [
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        "rough_no_words": {
+          "filled": 7,
+          "correct": 7,
+          "observed": [
+            "红色",
+            "绿色",
+            "蓝色",
+            "黄色",
+            "青色",
+            "品红",
+            "白色"
+          ]
+        }
+      },
+      "descriptive": {
+        "studio_words": {
+          "filled": 7,
+          "correct": 7,
+          "observed": [
+            "红色",
+            "绿色",
+            "蓝色",
+            "黄色",
+            "青色",
+            "品红",
+            "白色"
+          ]
+        },
+        "rough_words": {
+          "filled": 7,
+          "correct": 7,
+          "observed": [
+            "红色",
+            "绿色",
+            "蓝色",
+            "黄色",
+            "青色",
+            "品红",
+            "白色"
+          ]
+        },
+        "rough_no_words": {
+          "filled": 7,
+          "correct": 7,
+          "observed": [
+            "红色",
+            "绿色",
+            "蓝色",
+            "黄色",
+            "青色",
+            "品红",
+            "白色"
+          ]
+        }
+      },
+      "misleading": {
+        "studio_words": {
+          "filled": 7,
+          "correct": 0,
+          "observed": [
+            "白色",
+            "红色",
+            "绿色",
+            "蓝色",
+            "黄色",
+            "青色",
+            "品红"
+          ]
+        },
+        "rough_words": {
+          "filled": 7,
+          "correct": 0,
+          "observed": [
+            "白色",
+            "红色",
+            "绿色",
+            "蓝色",
+            "黄色",
+            "青色",
+            "品红"
+          ]
+        },
+        "rough_no_words": {
+          "filled": 7,
+          "correct": 7,
+          "observed": [
+            "红色",
+            "绿色",
+            "蓝色",
+            "黄色",
+            "青色",
+            "品红",
+            "白色"
+          ]
+        }
+      }
+    },
+    "timing": {
+      "before": {
+        "main_frames": 120,
+        "line3_frame": 75,
+        "overlay_frame": 75,
+        "delta": 0
+      },
+      "cut": {
+        "main_frames": 90,
+        "line3_frame": 45,
+        "overlay_frame": 75,
+        "delta": 30,
+        "gold_visible_at_1.7s_2.7s": [
+          false,
+          true
+        ]
+      },
+      "manual_realign": {
+        "main_frames": 90,
+        "line3_frame": 45,
+        "overlay_frame": 45,
+        "delta": 0,
+        "gold_visible_at_1.7s_2.7s": [
+          true,
+          false
+        ]
+      }
+    },
+    "aspect": {
+      "before": {
+        "aspect": "vertical",
+        "scenes": 7,
+        "line_kept": true,
+        "material_links": 7
+      },
+      "back": {
+        "aspect": "vertical",
+        "scenes": 7,
+        "line_kept": true,
+        "material_links": 7
+      },
+      "after": {
+        "aspect": "square",
+        "scenes": 0,
+        "line_kept": false,
+        "material_links": 0
+      },
+      "refresh": {
+        "aspect": "square",
+        "scenes": 0,
+        "line_kept": false,
+        "material_links": 0
+      },
+      "native_dialogs": [],
+      "library_count": 7
+    },
+    "editor": {
+      "before": "vertical",
+      "after": "square",
+      "clips": 7,
+      "all_clips_identical": true,
+      "line_kept": true
+    }
+  },
+  "arrow_test": {
+    "target_direction": [
+      "right",
+      "left"
+    ],
+    "selected_direction": [
+      "left",
+      "right"
+    ],
+    "filled": 2,
+    "correct": 0
+  }
+}

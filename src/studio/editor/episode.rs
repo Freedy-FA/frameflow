@@ -349,13 +349,7 @@ async fn source_cut(s: &AppState, src: &Origin) -> Result<Timeline> {
     } else {
         let p = load(s, src.id, Some(src.revision)).await?;
         if let Some(rev) = src.version {
-            let v = p
-                .versions
-                .into_iter()
-                .find(|v| v.revision == rev)
-                .context("找不到指定的上期版本")?;
-            v.timeline.validate()?;
-            v.timeline
+            p.saved_cut(rev)?.timeline.clone()
         } else {
             p.timeline
         }
@@ -448,11 +442,12 @@ async fn create_episode(
         .any(|c| c.media == Media::Material(BLANK))
     {
         let _lock = ed.writes.lock().await;
-        crate::materials::Pending::bundled_image(
+        crate::materials::Pending::bundled(
             &s.config,
             BLANK,
             "纯色底 · 待配画面.png".into(),
             include_bytes!("../../../web/episode-background.png"),
+            None,
         )
         .await
         .context("无法准备口播底图")

@@ -156,13 +156,41 @@ struct Segment {
     text: String,
 }
 
+// Some FFmpeg whisper builds insert the transcript verbatim between quotes.
+// Recover only their fixed three-field layout, never a second object or key.
+fn unescaped_whisper_segment(row: &str) -> Option<Segment> {
+    let row = row
+        .trim()
+        .strip_prefix(r#"{"start":"#)?
+        .strip_suffix("\"}")?;
+    let (start, rest) = row.split_once(r#","end":"#)?;
+    let (end, text) = rest.split_once(r#","text":""#)?;
+    if !text.contains('"')
+        || text.contains(['{', '}', '\\'])
+        || text.chars().any(char::is_control)
+        || text
+            .split('"')
+            .skip(1)
+            .any(|s| s.trim_start().starts_with(':'))
+    {
+        return None;
+    }
+    Some(Segment {
+        start: serde_json::from_str(start).ok()?,
+        end: serde_json::from_str(end).ok()?,
+        text: text.to_owned(),
+    })
+}
+
 fn subtitles(result: &str, audible: &[bool], language: Language) -> Result<String> {
     let frames = audible.len() as u32;
     let to_frame = |ms: u32| (ms.min(1_800_000) * FPS + 500) / 1000;
     let mut srt = String::new();
     let (mut count, mut prev) = (0, 0);
     for row in result.lines().filter(|s| !s.trim().is_empty()) {
-        let seg: Segment = serde_json::from_str(row).context("无法读取本机语音识别结果")?;
+        let seg = serde_json::from_str(row)
+            .or_else(|error| unescaped_whisper_segment(row).ok_or(error))
+            .context("无法读取本机语音识别结果")?;
         let start = to_frame(seg.start).max(prev);
         let end = to_frame(seg.end).min(frames);
         let text = seg.text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -231,6 +259,39 @@ pub(super) fn simplified(text: String) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recognition_preserves_quotes_and_timing_from_whisper() {
+        let input = r#"{"start":0,"end":1000,"text":"正常的\"引号\"和反斜杠\\"}
+{"start":15000,"end":19000,"text":"点一下"待处理",看数字怎么变。"}
+{"start":19000,"end":20000,"text":""完成""}"#;
+        assert_eq!(
+            subtitles(input, &[true; 600], Language::Zh).unwrap(),
+            "1\n00:00:00,000 --> 00:00:01,000\n正常的\"引号\"和反斜杠\\\n\n\
+             2\n00:00:15,000 --> 00:00:19,000\n点一下\"待处理\",看数字怎么变。\n\n\
+             3\n00:00:19,000 --> 00:00:20,000\n\"完成\"\n\n"
+        );
+    }
+
+    #[test]
+    fn recognition_rejects_damaged_rows_even_after_valid_speech() {
+        for row in [
+            r#"{"start":"0","end":2000,"text":"say "go""}"#,
+            r#"{"start":1000,"end":-1,"text":"say "go""}"#,
+            r#"{"start":1000,"end":2000,"text":"say "go"" "#,
+            r#"{"start":1000,"end":2000,"text":"say "go"","text":"other"}"#,
+            r#"{"start":1000,"end":2000,"text":"say "go""}{"text":"other"}"#,
+            r#"{"start":1000,"end":2000,"text":"say "go"", "extra": "other"}"#,
+            r#"{"start":1000,"end":2000,"text":"bad\q"}"#,
+        ] {
+            let input = format!("{{\"start\":0,\"end\":1000,\"text\":\"first\"}}\n{row}");
+            assert!(
+                subtitles(&input, &[true; 60], Language::En).is_err(),
+                "{row}"
+            );
+        }
+    }
+
     #[test]
     fn recognition_clamps_overlapping_or_padded_segments_to_output_frames() {
         let input = r#"{"start":0,"end":1500,"text":"  one  "}

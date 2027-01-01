@@ -1,0 +1,25 @@
+{
+  "sha256": "6a80ae85373548f420bb18db969fa770153b75677c1f0f972bca368be507c395",
+  "cases": {
+    "filename": {
+      "start_seconds": 0.0,
+      "gold_frames": 0,
+      "first_gold_frame": null
+    },
+    "no_filter": {
+      "start_seconds": 0.0,
+      "gold_frames": 0,
+      "first_gold_frame": null
+    },
+    "manual": {
+      "start_seconds": 23.0,
+      "gold_frames": 30,
+      "first_gold_frame": 60
+    },
+    "manual_wrong": {
+      "start_seconds": 12.0,
+      "gold_frames": 0,
+      "first_gold_frame": null
+    }
+  }
+}

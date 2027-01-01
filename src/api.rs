@@ -19,7 +19,7 @@ use crate::{
     AppState,
     models::{
         AnalyzeRequest, HealthResponse, MetadataRequest, PublishRequest, RenderRequest,
-        ResolveRequest, Stage, VideoTask,
+        ResolveRequest, Stage, TaskPage, TaskSummary, VideoTask,
     },
     providers,
 };
@@ -51,7 +51,9 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/health", get(health))
         .route("/api/tasks", get(list_tasks))
+        .route("/api/tasks/summary", get(task_summaries))
         .route("/api/tasks/{id}", get(get_task))
+        .route("/api/tasks/{id}/status", get(task_status))
         .route("/api/tasks/{id}/source", get(get_source))
         .route("/api/tasks/{id}/metadata", post(update_metadata))
         .route("/api/tasks/{id}/preview", get(preview_video))
@@ -107,6 +109,7 @@ async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
     Json(HealthResponse {
         status: "ok",
         data_dir: state.config.data_dir.display().to_string(),
+        data_dir_absolute: std::path::absolute(&state.config.data_dir).ok(),
         upload_max_mib: state.config.upload_max_bytes / (1024 * 1024),
     })
 }
@@ -304,6 +307,96 @@ async fn list_tasks(State(state): State<AppState>) -> Json<Vec<VideoTask>> {
     Json(state.store.list().await)
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SummaryQuery {
+    stage: Option<Stage>,
+    request_id: Option<uuid::Uuid>,
+    limit: Option<usize>,
+    #[serde(default)]
+    offset: usize,
+}
+
+async fn task_summaries(
+    State(state): State<AppState>,
+    Query(q): Query<SummaryQuery>,
+) -> Result<Json<TaskPage>, ApiError> {
+    let limit = q.limit.unwrap_or(20);
+    if !(1..=100).contains(&limit) {
+        return Err(bad("limit must be between 1 and 100"));
+    }
+    let (total, mut items) = state
+        .store
+        .summaries(q.stage, q.request_id, q.offset, limit)
+        .await;
+    for item in &mut items {
+        check_output(item).await;
+    }
+    let end = q.offset + items.len();
+    Ok(Json(TaskPage {
+        items,
+        total,
+        offset: q.offset,
+        next_offset: (end < total).then_some(end),
+    }))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StatusQuery {
+    #[serde(default)]
+    wait_seconds: u64,
+    #[serde(default)]
+    latest_render: bool,
+}
+
+async fn task_status(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    Query(q): Query<StatusQuery>,
+) -> Result<Json<TaskSummary>, ApiError> {
+    if q.wait_seconds > 30 {
+        return Err(bad("wait_seconds must be between 0 and 30"));
+    }
+    let mut task = state
+        .store
+        .status(
+            &id,
+            std::time::Duration::from_secs(q.wait_seconds),
+            q.latest_render,
+        )
+        .await
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "Task not found"))?;
+    if q.latest_render
+        && !task.busy
+        && task.stage != Stage::Failed
+        && task.last_error.is_none()
+        && task.output_path.is_none()
+    {
+        task.output_error = Some("这条任务尚无可用的转码成片，请核对转码记录".into());
+    } else {
+        check_output(&mut task).await;
+    }
+    Ok(Json(task))
+}
+
+// Files may have moved since rendering. Check only the requested page, after
+// releasing the store lock. Leave the persisted task and its history intact.
+async fn check_output(task: &mut TaskSummary) {
+    if !matches!(task.stage, Stage::Ready | Stage::Packaged) || task.last_error.is_some() {
+        return;
+    }
+    if let Some(path) = &task.output_path
+        && tokio::fs::metadata(path)
+            .await
+            .is_ok_and(|m| m.is_file() && m.len() > 0)
+    {
+        return;
+    }
+    task.output_path = None;
+    task.output_error = Some("成片文件缺失、为空或不可访问，请核对服务端资料库和文件位置".into());
+}
+
 async fn get_task(
     State(state): State<AppState>,
     AxumPath(id): AxumPath<String>,
@@ -334,10 +427,7 @@ fn check_revision(
 
 async fn editable_task(state: &AppState, id: &str) -> Result<VideoTask, ApiError> {
     let task = find_task(state, id).await?;
-    if matches!(
-        task.stage,
-        Stage::Analyzing | Stage::Rendering | Stage::Packaging | Stage::Distributing
-    ) {
+    if task.stage.busy() {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
             "任务正在处理，请稍后再试",
@@ -349,6 +439,7 @@ async fn editable_task(state: &AppState, id: &str) -> Result<VideoTask, ApiError
 #[derive(serde::Deserialize)]
 struct PreviewOptions {
     original: Option<bool>,
+    render_id: Option<uuid::Uuid>,
 }
 
 async fn preview_video(
@@ -358,6 +449,19 @@ async fn preview_video(
     request: axum::extract::Request,
 ) -> Result<Response, ApiError> {
     let task = find_task(&state, &id).await?;
+    if let Some(render_id) = options.render_id {
+        if options.original == Some(true) {
+            return Err(bad("原片预览不能指定转码编号"));
+        }
+        // Only serve the current task's recorded path. A stale preview must
+        // neither switch cuts nor fall back to the original.
+        if task.render_id() != Some(render_id) {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "转码版本已变化，请重新核对任务和画幅后预览",
+            ));
+        }
+    }
     let (file, dir) = if let Some(path) = task
         .rendered_path
         .filter(|_| options.original != Some(true))
@@ -850,6 +954,7 @@ async fn start_render(
                 task.invalidate_package();
                 task.stage = Stage::Ready;
                 task.rendered_path = Some(output.display().to_string());
+                task.rendered_aspect = Some(input.aspect);
                 task.last_error = None;
                 task.last_log = None;
             }

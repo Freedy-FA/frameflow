@@ -182,8 +182,24 @@ def run(root,c,base):
             assert active()["revision"]==10 and active()["timeline"]["aspect"]=="square"
             assert "方形" in el(".ed-export-row .ed-link").nth(0).get_attribute("download")
             assert "竖屏" in el(".ed-export-row .ed-link").nth(1).get_attribute("download")
+            # Never save another selection or a bundle containing unrequested originals.
+            grouped=el(".ed-all-exports [data-handoff=zip]")
+            ids=grouped.get_attribute("data-job")
+            unexpected=[]
+            def record_download(download):
+                unexpected.append(download)
+            page.on("download",record_download)
+            for mime, jobs, sources in [("text/html",ids,"false"),("application/zip",ids.split(",")[0],"false"),
+                                       ("application/zip",ids,"true")]:
+                headers={"Content-Type":mime,"X-Frameflow-Handoff-Tasks":jobs,"X-Frameflow-Include-Sources":sources}
+                page.route("**/edits/handoff.zip", lambda route: route.fulfill(headers=headers,body=b"wrong"), times=1)
+                with page.expect_response(lambda r:r.url.endswith("/edits/handoff.zip")):
+                    grouped.click()
+                el(".ed-all-exports [data-handoff=zip]:enabled").wait_for()
+                assert not unexpected and "交接文件与所选任务" in el("#ed-message").inner_text()
+            page.remove_listener("download",record_download)
             with page.expect_download() as all_files:
-                el(".ed-all-exports [data-handoff=zip]").click()
+                grouped.click()
             assert "方形、竖屏.zip" in all_files.value.suggested_filename
             with zipfile.ZipFile(all_files.value.path()) as z:
                 assert z.testzip() is None and len(z.namelist())==14
@@ -203,6 +219,10 @@ def run(root,c,base):
             with zipfile.ZipFile(one.value.path()) as z:
                 assert z.testzip() is None and len(z.namelist())==7
                 assert z.read("vertical/subtitles.srt")==event.value.path().read_bytes()
+            with page.expect_download() as portable:
+                el(f'[data-task="{task}"] [data-handoff=portable]').click()
+            with zipfile.ZipFile(portable.value.path()) as z:
+                assert z.testzip() is None and any(n.startswith("sources/") for n in z.namelist())
             el(f'[data-task="{task}"] [data-action=next-episode]').click()
             el("#ep-intro").wait_for()
             assert el("#ep-base").input_value()=="export/"+task

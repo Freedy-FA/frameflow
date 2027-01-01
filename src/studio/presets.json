@@ -16,6 +16,7 @@
   },
   {
     "id": "ee3a30ba-a33c-4ced-a805-68133abda702",
+    "material_pack": "coast",
     "revision": 1, "source_count": 0, "aspect": "vertical", "level": "timing",
     "timing": [1, 1, 0.5, 0.5, 1, 2, 3],
     "rules": {
@@ -42,6 +43,30 @@
       "rhythm": "让动作在镜内完成后再切。开头与结尾保持较长停留。",
       "narration": "使用具体的观察和短句，给环境留出无旁白的镜头，避免口号。",
       "music": "可留白或选择稀疏柔和的授权器乐。中段轻入，结尾渐隐。"
+    }
+  },
+  {
+    "id": "ee3a30ba-a33c-4ced-a805-68133abda704",
+    "material_pack": "stickman",
+    "revision": 1, "source_count": 0, "aspect": "vertical", "level": "timing",
+    "timing": [2.5, 2.5, 2, 2.5, 3.5, 3],
+    "markers": [
+      {"shot": 1, "offset_frames": 18, "text": "提出问题"},
+      {"shot": 2, "offset_frames": 26, "text": "尝试受挫"},
+      {"shot": 3, "offset_frames": 16, "text": "灵感出现"},
+      {"shot": 4, "offset_frames": 29, "text": "迈出第一步"},
+      {"shot": 5, "offset_frames": 85, "text": "完成变化"},
+      {"shot": 6, "offset_frames": 24, "text": "展示成果"}
+    ],
+    "rules": {
+      "name": "火柴人白板讲解",
+      "look": "natural",
+      "summary": "让一位戴红围巾的火柴人遇到小难题，用手绘动画演给观众看。",
+      "structure": "先让主角迟疑，接着试错。用一个表情表现转念，切到手部特写，分两步画出解决过程。最后回到主角，让观众看清成果。",
+      "visuals": "极简火柴人（stickman），暖白点阵纸，深蓝墨线，薄荷绿衬底。各镜保持圆脸、发梢和红围巾一致。手接触道具后再让道具移动。画出的线留在纸上，画面底部留给可编辑字幕。",
+      "rhythm": "一镜只讲一个动作。动作前短暂停顿，试错后快速切入灵感镜头。画面变化跟随笔尖，完成后停一拍再展示全貌。",
+      "narration": "第一句用简短问句。把每步写成一句能对上动作的短句，先让观众看清结果，再用最后一句回应开头。画面内不写字。",
+      "music": "可用静音配字幕。若加音效，在道具脱手、灵感出现、落笔时各放一次轻响。"
     }
   }
 ]

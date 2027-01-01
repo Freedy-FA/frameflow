@@ -704,6 +704,52 @@ fn local(t: &Timeline, r: &Request) -> Result<Proposal> {
             )?,
             "清除字幕" => value("caption", json!(""))?,
             "固定镜头" | "取消运镜" => value("clear_motion", json!(true))?,
+            _ if let Some(index) = cmd
+                .strip_prefix("套用第")
+                .and_then(|s| s.strip_suffix("段运镜")) =>
+            {
+                let source: usize = index
+                    .trim()
+                    .parse()
+                    .context("请填写来源片段编号，例如第2段套用第1段运镜")?;
+                let keys = working.clips[idx(source, working.clips.len())?].camera_path()?;
+                notes.push(format!(
+                    "第 {id} 段按片长套用第 {source} 段的 {} 个取景",
+                    keys.len()
+                ));
+                Op::PasteKeys {
+                    clip: id,
+                    at: 0,
+                    keys,
+                    fit: true,
+                }
+            }
+            _ if cmd.starts_with("平滑推近") || cmd.starts_with("推近回落") => {
+                let back = cmd.starts_with("推近回落");
+                let name = if back { "推近回落" } else { "平滑推近" };
+                let tail = cmd[name.len()..].trim();
+                let peak = if tail.is_empty() {
+                    (c.zoom + 30).min(300)
+                } else {
+                    tail.strip_prefix('到')
+                        .unwrap_or(tail)
+                        .trim()
+                        .trim_end_matches(['%', '％'])
+                        .parse::<u32>()
+                        .context("例如平滑推近到140% 或推近回落到150%")?
+                };
+                let keys = c.smooth_zoom(peak, back)?;
+                notes.push(format!(
+                    "第 {id} 段{name} · 最大缩放 {peak}% · {} 个取景",
+                    keys.len()
+                ));
+                Op::PasteKeys {
+                    clip: id,
+                    at: 0,
+                    keys,
+                    fit: true,
+                }
+            }
             "拉远" | "缓慢拉远" => {
                 let start = if c.zoom == 100 { 125 } else { c.zoom };
                 serde_json::from_value(json!({"op":"set","clip":id,"zoom":start,

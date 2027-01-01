@@ -14,6 +14,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - run: python tests/agent_context.py
+      - run: python -X utf8 docs/research/2026-12-30/audit.py
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
@@ -23,19 +25,30 @@ jobs:
       - run: cargo fmt --check
       - run: cargo check --locked
       - run: cargo test --locked
+      - run: cargo build --locked --bins
+      - name: Check Windows debug startup
+        if: runner.os == 'Windows'
+        run: python tests/entrypoint.py target/debug/frameflow.exe
+      - name: Check Windows MCP sessions
+        if: runner.os == 'Windows'
+        run: python tests/mcp_session.py target/debug/frameflow.exe
       - run: node --check web/app.js
       - run: node --check web/covers.js
       - run: node --check web/materials.js
       - run: node --check web/studio.js
+      - run: node --check web/trends.js
       - run: node --check web/drafts.js
       - run: node --check web/episodes.js
       - run: node --check web/reuse.js
       - run: node --check web/distribution.js
       - run: node --check src/studio/distribution/form.js
       - run: node --check web/skills.js
+      - run: node --check web/director/director.js
+      - run: node --check web/director/paint.js
       - run: node --check web/rhythm.js
       - run: node --check web/studies.js
       - run: node --check web/editor.js
+      - run: node --check web/editor-reviews.js
       - run: node --check web/editor-live.js
       - run: node --check web/editor-phrase.js
       - run: node --check web/editor-cleanup.js
@@ -45,8 +58,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-cjk python3-requests python3-jsonschema
-          cargo build --locked --bins
+          /usr/bin/python3 tests/trends.py target/debug/frameflow
           /usr/bin/python3 tests/entrypoint.py target/debug/frameflow
+          /usr/bin/python3 tests/mcp_session.py target/debug/frameflow
+          /usr/bin/python3 tests/agent_tasks.py target/debug/frameflow
+          /usr/bin/python3 tests/skill_materials.py target/debug/frameflow
+          /usr/bin/python3 tests/director_cli.py target/debug/frameflow
+          /usr/bin/python3 tests/agent_timeline.py target/debug/frameflow
+          /usr/bin/python3 tests/editor_review_flow.py target/debug/frameflow
           /usr/bin/python3 tests/analysis_revision.py target/debug/frameflow
           /usr/bin/python3 tests/editor_smoke.py target/debug/frameflow
           /usr/bin/python3 tests/episodes.py target/debug/frameflow
@@ -59,12 +78,8 @@ jobs:
           /usr/bin/python3 tests/editor_highlights.py target/debug/frameflow
           /usr/bin/python3 tests/editor_trials.py target/debug/frameflow
           /usr/bin/python3 tests/editor_groups.py target/debug/frameflow
+          /usr/bin/python3 tests/editor_package.py target/debug/frameflow
           /usr/bin/python3 tests/studio_smoke.py target/debug/frameflow
-      - name: Check the Windows debug executable and data directory compatibility
-        if: runner.os == 'Windows'
-        run: |
-          cargo build --locked --bin frameflow
-          python tests/entrypoint.py target/debug/frameflow.exe
       - name: Test publication forms on a loopback fixture
         if: runner.os == 'Windows'
         run: cargo test --locked --lib isolated_browser -- --ignored --nocapture

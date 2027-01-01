@@ -186,8 +186,16 @@ def exchange(root, exe):
             assert table("audio.tsv")[-1][2:4]==["脚步声","A-"+music["music"][:8]]
         archive=c.post(bundle,json=dict(tasks=[job],include_sources=True))
         assert archive.ok
+        assert archive.headers["X-Frameflow-Handoff-Tasks"] == job
+        assert archive.headers["X-Frameflow-Include-Sources"] == "true"
         with ZipFile(BytesIO(archive.content)) as z:
             assert z.testzip() is None and len([n for n in z.namelist() if n.startswith("sources/")])==3
+        legacy = root / "含成片和原件.zip"
+        legacy.write_bytes(archive.content)
+        offline = json.loads(subprocess.check_output([exe, "--server", "http://127.0.0.1:0",
+                                                      "timeline", "relink", legacy, "--dry-run"]))
+        assert offline["source_count"] == 3 and not offline["sha256_verified"]
+        assert offline["project_id"] == p["id"] and offline["cut_revision"] == 2
         # A readable archive with incompatible metadata must fail after staging
         # the real media, without adding anything to the receiving library.
         damaged=BytesIO()

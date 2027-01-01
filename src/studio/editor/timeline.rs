@@ -216,6 +216,15 @@ impl Clip {
     pub fn source_span(&self, frames: u32) -> u32 {
         (frames * self.speed + 50) / 100
     }
+    // The incoming shot borrows the previous shot's last frame. Inspection
+    // and rendering must agree on how far into a short shot that lasts.
+    pub(super) fn incoming_transition(&self, index: usize) -> Option<(&'static str, u32)> {
+        let frames = (self.frames / 2).min(self.transition_frames);
+        self.transition
+            .filter()
+            .filter(|_| index > 0 && frames > 0)
+            .map(|name| (name, frames))
+    }
     pub fn audio(&self) -> (Media, u32) {
         self.mix
             .as_ref()
@@ -450,6 +459,13 @@ pub enum Op {
         clip: usize,
         at: u32,
         camera: Option<Camera>,
+    },
+    PasteKeys {
+        clip: usize,
+        at: u32,
+        keys: Vec<Keyframe>,
+        #[serde(default)]
+        fit: bool,
     },
     CaptionStyle {
         style: CaptionStyle,
@@ -762,6 +778,12 @@ impl Timeline {
             Op::Keyframe { clip, at, camera } => {
                 self.clips[idx(*clip, n)?].keyframe(*at, *camera)?
             }
+            Op::PasteKeys {
+                clip,
+                at,
+                keys,
+                fit,
+            } => self.clips[idx(*clip, n)?].paste_keys(*at, keys, *fit)?,
             Op::LayerControl {
                 index,
                 locked,
@@ -1061,6 +1083,12 @@ pub struct Project {
     pub redo: Vec<Timeline>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub versions: Vec<SavedCut>,
+    // Private correspondence stays outside cuts, templates and export snapshots.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) reviews: Vec<super::reviews::Review>,
+    // Keep the high-water mark even when the last review has been deleted.
+    #[serde(default)]
+    pub(super) review_sequence: u32,
 }
 impl Project {
     pub fn new(timeline: Timeline) -> Self {
@@ -1073,6 +1101,8 @@ impl Project {
             undo: vec![],
             redo: vec![],
             versions: vec![],
+            reviews: vec![],
+            review_sequence: 0,
         }
     }
     fn replace(&mut self, next: Timeline) {
@@ -1081,6 +1111,43 @@ impl Project {
         if self.undo.len() > HISTORY {
             self.undo.remove(0);
         }
+    }
+    /// Inspection, rendering, branching and restoration select the same cut.
+    pub(super) fn saved_cut(&self, revision: u64) -> Result<&SavedCut> {
+        let cut = self
+            .versions
+            .iter()
+            .find(|v| v.revision == revision)
+            .context("找不到命名版本")?;
+        cut.timeline.validate()?;
+        Ok(cut)
+    }
+    pub(super) fn branch(&self, revision: u64, title: Option<String>) -> Result<Self> {
+        let cut = self.saved_cut(revision)?;
+        // Start with a fresh project so no private notes or history cross over.
+        let mut copy = Self::new(cut.timeline.clone());
+        copy.timeline.title = match title {
+            Some(title) => {
+                let title = title.trim();
+                ensure!(
+                    (1..=120).contains(&title.chars().count())
+                        && !title.chars().any(char::is_control),
+                    "副本标题需为 1–120 字，不能含控制字符"
+                );
+                title.into()
+            }
+            None => format!("{} · {}", cut.name, cut.timeline.title)
+                .chars()
+                .take(120)
+                .collect(),
+        };
+        copy.based_on = Some(super::episode::Origin {
+            id: self.id,
+            revision: self.revision,
+            version: Some(cut.revision),
+            export: None,
+        });
+        Ok(copy)
     }
     pub fn version(&mut self, action: VersionEdit, dry_run: bool) -> Result<()> {
         let now = chrono::Utc::now();
@@ -1106,14 +1173,9 @@ impl Project {
                 });
             }
             VersionEdit::Restore { revision } => {
-                let v = self
-                    .versions
-                    .iter()
-                    .find(|v| v.revision == revision)
-                    .context("找不到命名版本")?;
-                v.timeline.validate()?;
-                ensure!(dry_run || v.timeline != self.timeline, "已经是这个版本");
-                self.replace(v.timeline.clone());
+                let cut = &self.saved_cut(revision)?.timeline;
+                ensure!(dry_run || cut != &self.timeline, "已经是这个版本");
+                self.replace(cut.clone());
             }
             VersionEdit::Forget { revision } => {
                 let i = self

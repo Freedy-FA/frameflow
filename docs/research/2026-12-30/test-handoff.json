@@ -1,0 +1,105 @@
+{
+  "sha256": "5fe712b14a3513d1c92e67ddb4c3cdd89880a9be2303b994a8c56e04d79dbaf8",
+  "task": {
+    "track_volume": [
+      100
+    ],
+    "captions": [
+      ""
+    ],
+    "description": "",
+    "tags": [],
+    "has_audio_stream": true,
+    "first_tone_hz_approx": 390,
+    "right_rgb_at_3s": [
+      0,
+      128,
+      128
+    ]
+  },
+  "storyboard_off": {
+    "track_volume": [
+      0,
+      0
+    ],
+    "captions": [
+      "",
+      ""
+    ],
+    "description": "第一期的说明",
+    "tags": [
+      "第一期"
+    ],
+    "has_audio_stream": false,
+    "right_rgb_at_3s": [
+      0,
+      128,
+      128
+    ]
+  },
+  "storyboard_on": {
+    "track_volume": [
+      0,
+      0
+    ],
+    "captions": [
+      "固定开场",
+      "第一期结论"
+    ],
+    "description": "第一期的说明",
+    "tags": [
+      "第一期"
+    ],
+    "has_audio_stream": false,
+    "right_rgb_at_3s": [
+      0,
+      128,
+      128
+    ]
+  },
+  "swap_only": {
+    "track_volume": [
+      0,
+      0
+    ],
+    "captions": [
+      "固定开场",
+      "第一期结论"
+    ],
+    "description": "第一期的说明",
+    "tags": [
+      "第一期"
+    ],
+    "has_audio_stream": false,
+    "right_rgb_at_3s": [
+      127,
+      0,
+      127
+    ]
+  },
+  "manual_audio_caption": {
+    "track_volume": [
+      100,
+      100
+    ],
+    "captions": [
+      "固定开场",
+      "第二期结论"
+    ],
+    "description": "第一期的说明",
+    "tags": [
+      "第一期"
+    ],
+    "has_audio_stream": true,
+    "first_tone_hz_approx": 390,
+    "right_rgb_at_3s": [
+      127,
+      0,
+      127
+    ]
+  },
+  "original_unchanged": true,
+  "import_to_empty_library": {
+    "status": 404
+  }
+}

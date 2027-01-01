@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from uuid import uuid4
 
 from jsonschema import Draft7Validator
 from editor_precision import audio, amplitude
@@ -25,12 +26,12 @@ def exercise(root, exe):
         def run(*args):
             return json.loads(subprocess.check_output([*cli, *args], env=env, timeout=20))
 
-        def rpc(method, **params):
+        def rpc(method, expect_error=False, **params):
             query = dict(jsonrpc="2.0", id=1, method=method, params=params)
             out = subprocess.check_output([exe.with_name("frameflow-mcp"+exe.suffix)],
                 input=(json.dumps(query)+"\n").encode(), env=env, timeout=20)
             value = json.loads(out)["result"]
-            assert not value.get("isError"), value
+            assert bool(value.get("isError")) == expect_error, value
             return value
 
         schemas = {t["name"]: t["inputSchema"] for t in rpc("tools/list")["tools"]}
@@ -56,14 +57,36 @@ def exercise(root, exe):
                     compact=dict(groups=[[1,2],[3]],must_keep=[3]))
         assert grouped["ops"][0]["lines"]==[3]
         assert grouped["ops"][0]["speech"]["groups"]==[[1,2],[3]]
-        file.write_text(json.dumps(first), encoding="utf-8-sig")
+        # Either client can produce a proposal the other can continue and save.
+        first_mcp = mcp("suggest_edit", revision=rev, prompt=prompt, ripple=True)
+        assert first_mcp == first
+        # A one-shot caller needs the full proposal to continue in another process.
+        compact = rpc("tools/call", expect_error=True, name="suggest_edit",
+                      arguments=dict(id=pid, revision=rev, prompt=prompt, summary=True))
+        assert compact["structuredContent"]["code"] == "invalid_arguments"
+        assert "initialized" in compact["structuredContent"]["message"]
+        file.write_text(json.dumps(first_mcp), encoding="utf-8-sig")
         move = "把提到“灯塔”的那句放到开头"
         second = run("suggest", pid, str(rev), move, "--prior", file, "--ripple")
         assert second["ops"][-1] == dict(op="move_line", line=2, to_end=False, ripple=True)
-        assert mcp("suggest_edit",revision=rev,prompt=move,prior=first["ops"],ripple=True)["ops"] == second["ops"]
+        legacy = mcp("suggest_edit", revision=rev, prompt=move, prior=first["ops"], ripple=True)
+        assert legacy["ops"] == second["ops"] and "rounds" not in legacy
+        continued = mcp("suggest_edit", revision=rev, prompt=move, prior=first, ripple=True)
+        assert continued == second
+        assert continued["rounds"] == [dict(end=1, prompt=prompt), dict(end=2, prompt=move)]
+        for invalid in [dict(project_id=str(uuid4())), dict(revision=rev+1),
+                        dict(ops=None), dict(rounds=[]),
+                        dict(rounds=[dict(end=2, prompt=prompt)])]:
+            result = rpc("tools/call", expect_error=True, name="suggest_edit",
+                         arguments=dict(id=pid, revision=rev, prompt=move, prior=dict(first, **invalid)))
+            assert result["structuredContent"]["code"] == "invalid_arguments", result
+        for flags in (dict(dryRun=True), dict(dry_run="true"), dict(dry_run=None)):
+            rpc("tools/call", expect_error=True, name="edit_timeline",
+                arguments=dict(id=pid, revision=rev, ops=second["ops"], **flags))
+            assert c.get(url).json() == original
         preview = mcp("edit_timeline",revision=rev,ops=second["ops"],dry_run=True)
         assert [l["text"] for l in preview["transcript"]] == ["灯塔亮起来","清晨的海岸"]
-        file.write_text(json.dumps(second), encoding="utf-8")
+        file.write_text(json.dumps(continued), encoding="utf-8")
         saved = run("save-trial",pid,str(rev),"灯塔开场",file)
         assert saved["compatible"] and saved["rounds"] == 2
         assert run("trials",pid)["items"] == [saved]
@@ -100,9 +123,30 @@ def exercise(root, exe):
             dict(source=3,occurrence=2,a=None,b=3)]
         assert [v["text"] for v in delta["b"]["transcript"]]==["灯塔亮起来","亮起来","灯塔亮起来"]
         assert delta["b"]["transcript"][2]["start"]==50
+        ids = dict(a=extra["id"], b=repeated["id"])
+        small = mcp("compare_edit_trials", **ids, summary=True)
+        assert small == run("compare-trials", pid, *ids.values(), "--summary")
+        assert small["occurrences"] == dict(both=1, only_a=1, only_b=2)
+        assert small["a"]["line_count"] == 2 and small["b"]["line_count"] == 3
+        assert not {"items", "rows"} & small.keys()
+        for side in ("a", "b"):
+            assert not {"timeline", "assets", "transcript"} & small[side].keys()
+            assert small[side]["frames"] == delta[side]["frames"]
+        page = mcp("compare_edit_trials", **ids, unmatched=True, limit=2)
+        assert page["total"] == 3 and page["next_offset"] == 2
+        assert page["items"] == delta["rows"][:2]
+        tail = run("compare-trials", pid, *ids.values(), "--unmatched", "--offset", "2")
+        assert tail == mcp("compare_edit_trials", **ids, unmatched=True, offset=2)
+        assert tail["next_offset"] is None and tail["items"] == delta["rows"][3:]
+        assert mcp("compare_edit_trials", **ids, offset=2)["items"] == delta["rows"][2:]
+        assert mcp("compare_edit_trials", **ids, offset=100)["items"] == []
+        rpc("tools/call", expect_error=True, name="compare_edit_trials", arguments=dict(id=pid, **ids, limit=101))
         split=temporary("分句",[dict(op="split_line",line=2,at=45,offset=2)])
         unmapped=compare(extra,split).json()
         assert unmapped["alignment"]=="untracked" and not unmapped["rows"]
+        unknown = mcp("compare_edit_trials", a=extra["id"], b=split["id"], unmatched=True)
+        assert unknown["alignment"] == "untracked" and unknown["occurrences"] is None
+        assert "items" not in unknown and "total" not in unknown
         print("CLI/MCP comparison, corrected text, word cuts, repeat occurrences and fallback passed")
         assert c.get(url).json() == original
         assert len(c.get(base+"/api/studio/timelines").json()) == 1

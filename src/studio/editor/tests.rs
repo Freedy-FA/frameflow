@@ -19,6 +19,155 @@ fn op(data: Value) -> Op {
 }
 
 #[test]
+fn camera_snapshots_are_independent_and_paste_is_atomic() {
+    let mut project = Project::new(sample());
+    let camera = |zoom| Camera { zoom, x: 60, y: 40 };
+    let knots = vec![
+        Keyframe {
+            at: 0,
+            camera: camera(135),
+        },
+        Keyframe {
+            at: 12,
+            camera: camera(160),
+        },
+    ];
+    let paste = |at, keys| Op::PasteKeys {
+        clip: 1,
+        at,
+        keys,
+        fit: false,
+    };
+    project.edit(&[paste(1, knots.clone())], None).unwrap();
+    let saved = project.timeline.clone();
+    assert_eq!(saved.clips[0].camera_at(13), camera(160));
+    let mut duplicate = knots.clone();
+    duplicate[1].at = 0;
+    let mut bad = knots.clone();
+    bad[1].camera.zoom = 301;
+    for op in [
+        paste(0, knots.clone()),
+        paste(107, knots.clone()),
+        paste(u32::MAX, knots.clone()),
+        paste(30, vec![]),
+        paste(30, duplicate),
+        paste(30, bad),
+        paste(30, vec![knots[1]]),
+        paste(1, knots.clone()),
+        paste(
+            2,
+            vec![
+                knots[0],
+                Keyframe {
+                    at: 11,
+                    camera: camera(200),
+                },
+            ],
+        ),
+        paste(
+            20,
+            (0..23)
+                .map(|at| Keyframe {
+                    at,
+                    camera: camera(130),
+                })
+                .collect(),
+        ),
+    ] {
+        assert!(
+            project
+                .edit(
+                    &[
+                        Op::Mark {
+                            clip: 1,
+                            at: 0,
+                            text: "test".into()
+                        },
+                        op
+                    ],
+                    None
+                )
+                .is_err()
+        );
+        assert_eq!(project.timeline, saved);
+        assert_eq!((project.revision, project.undo.len()), (2, 1));
+    }
+    let ops = [
+        Op::Keyframe {
+            clip: 1,
+            at: 1,
+            camera: None,
+        },
+        Op::Keyframe {
+            clip: 1,
+            at: 13,
+            camera: None,
+        },
+        paste(50, knots),
+    ];
+    project.edit(&ops, None).unwrap();
+    let moved = project.timeline.clone();
+    assert_eq!(moved.clips[0].camera_at(62), camera(160));
+    project.edit(&[], Some("undo")).unwrap();
+    assert_eq!(project.timeline, saved);
+    project.edit(&[], Some("redo")).unwrap();
+    assert_eq!(project.timeline, moved);
+}
+
+#[test]
+fn smooth_camera_paths_preserve_endpoints_and_avoid_rounded_collisions() {
+    let mut clip = sample().clips.remove(0);
+    clip.x = 15;
+    clip.y = 70;
+    clip.zoom = 120;
+    for back in [true, false] {
+        let min = if back { 9 } else { 5 };
+        for frames in (1..=40).chain([119, 120, LIMIT - 1, LIMIT]) {
+            clip.frames = frames;
+            if frames < min {
+                assert!(clip.smooth_zoom(180, back).is_err());
+                continue;
+            }
+            let keys = clip.smooth_zoom(180, back).unwrap();
+            assert_eq!(keys.first().unwrap().at, 0);
+            assert_eq!(keys.last().unwrap().at, frames - 1);
+            assert!(keys.iter().all(|k| (k.camera.x, k.camera.y) == (15, 70)));
+            let mut shot = clip.clone();
+            shot.paste_keys(0, &keys, true).unwrap();
+            assert_eq!(shot.camera_at(0), clip.camera());
+            let peak = if back { (frames - 1) / 2 } else { frames - 1 };
+            assert_eq!(shot.camera_at(peak).zoom, 180);
+            assert_eq!(
+                shot.camera_at(frames - 1).zoom,
+                if back { 120 } else { 180 }
+            );
+            assert_eq!(shot.camera_path().unwrap(), keys);
+        }
+    }
+}
+
+#[test]
+fn fitting_a_path_rescales_its_interior_without_overwriting_framing() {
+    let mut t = sample();
+    t.clips[0].frames = 31;
+    let fit = op(json!({"op":"paste_keys","clip":1,"at":0,"fit":true,"keys":[
+        {"at":0,"camera":{"zoom":120,"x":50,"y":50}},
+        {"at":15,"camera":{"zoom":200,"x":0,"y":0}},
+        {"at":60,"camera":{"zoom":125,"x":100,"y":100}}
+    ]}));
+    let result = t.apply(std::slice::from_ref(&fit)).unwrap();
+    assert_eq!(result.clips[0].zoom, 120);
+    assert_eq!(result.clips[0].keys[0].at, 8);
+    assert_eq!(result.clips[0].camera_at(30).zoom, 125);
+    assert!(result.apply(std::slice::from_ref(&fit)).is_err());
+    t.clips[0].zoom = 105;
+    assert!(t.apply(std::slice::from_ref(&fit)).is_err());
+    t.clips[0].zoom = 100;
+    t.clips[0].frames = 2;
+    assert!(t.apply(&[fit]).is_err());
+}
+
+#[test]
 fn highlights_survive_splits_speed_cuts_and_replays() {
     let mut t = sample();
     t.clips[0].caption = "🌊 呃 morning breeze".into();
@@ -926,6 +1075,29 @@ async fn two_writers_cannot_overwrite_the_same_revision() {
     assert!(saved.timeline == first.timeline || saved.timeline == other.timeline);
     let stale = load(&s, first.id, Some(1)).await.unwrap_err();
     assert_eq!(Error(stale).into_response().status(), StatusCode::CONFLICT);
+
+    // Simulate the source changing while the new project's assets are probed.
+    let mut source = saved;
+    source
+        .version(
+            VersionEdit::Save {
+                name: "核对版".into(),
+            },
+            false,
+        )
+        .unwrap();
+    save(&s, &ed, &source, Some(2)).await.unwrap();
+    let copy = source.branch(2, None).unwrap();
+    source
+        .version(VersionEdit::Forget { revision: 2 }, false)
+        .unwrap();
+    save(&s, &ed, &source, Some(3)).await.unwrap();
+    let conflict = save(&s, &ed, &copy, None).await.unwrap_err();
+    assert_eq!(
+        Error(conflict).into_response().status(),
+        StatusCode::CONFLICT
+    );
+    assert!(!path(&s, copy.id).exists());
     fs::remove_dir_all(dir).await.unwrap();
 }
 
@@ -1061,6 +1233,48 @@ fn split_and_join_transcript_across_shots_without_touching_media() {
     assert_eq!(u.transcript_srt(), t.transcript_srt());
     assert_eq!(u.clips.len(), 2);
     assert_eq!(u.total(), 120);
+}
+
+#[test]
+fn branching_copies_only_the_selected_cut_and_preserves_its_origin() {
+    let mut source = Project::new(timed());
+    source.timeline.title = "海".repeat(120);
+    let mut expected = source.timeline.clone();
+    source
+        .version(
+            VersionEdit::Save {
+                name: "片头".into(),
+            },
+            false,
+        )
+        .unwrap();
+    source.edit(&[Op::Remove { clip: 1 }], None).unwrap();
+    let before = serde_json::to_value(&source).unwrap();
+    let copy = source.branch(1, None).unwrap();
+    assert_ne!(copy.id, source.id);
+    assert_eq!(copy.revision, 1);
+    assert_eq!(copy.timeline.title.chars().count(), 120);
+    assert!(copy.timeline.title.starts_with("片头 · 海"));
+    expected.title.clone_from(&copy.timeline.title);
+    assert_eq!(copy.timeline, expected);
+    assert!(copy.versions.is_empty() && copy.undo.is_empty() && copy.redo.is_empty());
+    assert_eq!(
+        json!(copy.based_on),
+        json!({"id":source.id,"revision":3,"version":1})
+    );
+    assert_eq!(
+        source
+            .branch(1, Some("  新片  ".into()))
+            .unwrap()
+            .timeline
+            .title,
+        "新片"
+    );
+    for invalid in ["".into(), " ".into(), "坏\n标题".into(), "海".repeat(121)] {
+        assert!(source.branch(1, Some(invalid)).is_err());
+    }
+    assert!(source.branch(2, None).is_err());
+    assert_eq!(serde_json::to_value(source).unwrap(), before);
 }
 
 #[test]

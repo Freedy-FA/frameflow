@@ -93,7 +93,7 @@ fn client() -> Result<Client> {
         .build()?)
 }
 
-fn post_id(url: &Url) -> Result<&str> {
+pub(crate) fn post_id(url: &Url) -> Result<&str> {
     ensure!(is_douyin(url) && url.port().is_none(), "不支持的抖音地址");
     let path = url.path().trim_matches('/');
     let id = path
@@ -169,7 +169,7 @@ struct Address {
     uri: String,
 }
 
-fn read_post(html: &str, expected: &str) -> Result<Post> {
+fn share_item(html: &str, expected: &str) -> Result<Value> {
     let (_, data) = html
         .split_once("window._ROUTER_DATA")
         .context("抖音没有提供公开分享数据，请检查链接能否公开播放")?;
@@ -186,7 +186,12 @@ fn read_post(html: &str, expected: &str) -> Result<Post> {
         .filter_map(|page| page.pointer("/videoInfoRes/item_list/0"))
         .find(|item| item["aweme_id"] == expected)
         .context("未找到对应的公开视频，可能已失效或限制访问")?;
-    let post: Post = serde_json::from_value(post.clone()).context("作品缺少视频播放信息")?;
+    Ok(post.clone())
+}
+
+fn read_post(html: &str, expected: &str) -> Result<Post> {
+    let post: Post =
+        serde_json::from_value(share_item(html, expected)?).context("作品缺少视频播放信息")?;
     let uri = &post.video.play_addr.uri;
     ensure!(
         post.video.duration > 0
@@ -199,7 +204,7 @@ fn read_post(html: &str, expected: &str) -> Result<Post> {
     Ok(post)
 }
 
-async fn fetch_post(client: &Client, id: &str) -> Result<Post> {
+async fn share_page(client: &Client, id: &str) -> Result<String> {
     let mut page = client
         .get(format!("https://www.iesdouyin.com/share/video/{id}/"))
         .timeout(Duration::from_secs(25))
@@ -215,7 +220,53 @@ async fn fetch_post(client: &Client, id: &str) -> Result<Post> {
         ensure!(html.len() + chunk.len() <= MAX_PAGE, "分享页过大");
         html.extend_from_slice(&chunk);
     }
-    read_post(std::str::from_utf8(&html)?, id)
+    Ok(String::from_utf8(html)?)
+}
+
+// Public-page metadata only. The caller never sees playback URLs, music or account data.
+pub(crate) struct PublicVideo {
+    pub description: String,
+    pub nickname: String,
+    pub created: Option<i64>,
+    pub likes: Option<u64>,
+    pub duration_ms: u64,
+}
+
+fn metadata(html: &str, id: &str) -> Result<PublicVideo> {
+    let item = share_item(html, id)?;
+    ensure!(
+        item["images"].as_array().is_none_or(Vec::is_empty),
+        "图文作品不能作为视频"
+    );
+    Ok(PublicVideo {
+        description: item["desc"].as_str().unwrap_or_default().into(),
+        nickname: item["author"]["nickname"]
+            .as_str()
+            .unwrap_or_default()
+            .into(),
+        created: item["create_time"].as_i64(),
+        likes: item["statistics"]["digg_count"].as_u64(),
+        duration_ms: item["video"]["duration"]
+            .as_u64()
+            .filter(|n| *n > 0)
+            .context("作品缺少时长")?,
+    })
+}
+
+pub(crate) struct MetadataClient(Client);
+
+impl MetadataClient {
+    pub(crate) fn new() -> Result<Self> {
+        Ok(Self(client()?))
+    }
+
+    pub(crate) async fn get(&self, id: &str) -> Result<PublicVideo> {
+        ensure!(
+            (10..=22).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit()),
+            "无效的作品编号"
+        );
+        metadata(&share_page(&self.0, id).await?, id)
+    }
 }
 
 struct PartialFile(PathBuf);
@@ -316,7 +367,7 @@ fn check_duration(expected_ms: u64, actual: f64) -> Result<()> {
 
 pub async fn import(config: &Config, id: String) -> Result<VideoTask> {
     let client = client()?;
-    let post = fetch_post(&client, &id).await?;
+    let post = read_post(&share_page(&client, &id).await?, &id)?;
     // Request the public playback stream by media ID, never the share page's export variant.
     let media = client
         .get("https://aweme.snssdk.com/aweme/v1/play/")
@@ -408,6 +459,25 @@ mod tests {
         );
         assert!(read_post(page, "321").is_err());
         assert!(read_post("<html></html>", "123").is_err());
+    }
+
+    #[test]
+    fn metadata_needs_a_video_but_never_needs_a_stream() {
+        let page = r#"window._ROUTER_DATA = {"loaderData":{"page":{"videoInfoRes":{"item_list":[{"aweme_id":"123","create_time":1700000000,"author":{"nickname":"作者"},"statistics":{"digg_count":12},"video":{"duration":3800}}]}}}}"#;
+        let data = metadata(page, "123").unwrap();
+        assert_eq!(data.created, Some(1700000000));
+        assert_eq!(data.likes, Some(12));
+        assert_eq!(data.duration_ms, 3800);
+        assert_eq!(data.nickname, "作者");
+        assert!(metadata(page, "456").is_err());
+        assert!(
+            metadata(
+                &page.replace(r#""video":"#, r#""images":[{}],"video":"#),
+                "123"
+            )
+            .is_err()
+        );
+        assert!(read_post(page, "123").is_err());
     }
 
     #[test]

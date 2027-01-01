@@ -8,7 +8,7 @@ use crate::{
 };
 use axum::{
     Extension, Json, Router,
-    extract::{DefaultBodyLimit, Multipart, Path, Request, State},
+    extract::{DefaultBodyLimit, Multipart, Path, Query, Request, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -36,6 +36,7 @@ pub fn routes(upload_limit: usize) -> Router<AppState> {
                 .post(upload)
                 .layer(DefaultBodyLimit::max(upload_limit + 16384)),
         )
+        .route("/api/materials/summary", get(summaries))
         .route("/api/materials/{id}/{file}", get(file))
         .route("/api/stock/search", post(search))
         .route("/api/stock/import", post(import_stock))
@@ -57,6 +58,52 @@ async fn library(State(state): State<AppState>) -> Result<Json<serde_json::Value
     Ok(Json(
         json!({"items":list, "pexels":stock::pexels_key().is_some()}),
     ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LibraryQuery {
+    query: Option<String>,
+    limit: Option<usize>,
+    #[serde(default)]
+    offset: usize,
+}
+
+async fn summaries(
+    State(state): State<AppState>,
+    Query(q): Query<LibraryQuery>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let limit = q.limit.unwrap_or(20);
+    if !(1..=100).contains(&limit) {
+        return Err(bad("limit must be between 1 and 100"));
+    }
+    let query = q.query.unwrap_or_default().trim().to_lowercase();
+    let mut list: Vec<_> = items(&state)
+        .await?
+        .into_values()
+        .filter(|m| {
+            query.is_empty()
+                || m.name.to_lowercase().contains(&query)
+                || m.credit.to_lowercase().contains(&query)
+        })
+        .collect();
+    list.sort_unstable_by_key(|m| (std::cmp::Reverse(m.created_at), m.id));
+    let total = list.len();
+    let items: Vec<_> = list
+        .into_iter()
+        .skip(q.offset)
+        .take(limit)
+        .map(|m| {
+            json!({
+                "id":m.id, "name":m.name, "credit":m.credit, "source_url":m.source_url,
+                "width":m.width, "height":m.height, "duration_seconds":m.duration_seconds
+            })
+        })
+        .collect();
+    let end = q.offset + items.len();
+    Ok(Json(json!({
+        "items":items, "total":total, "offset":q.offset, "next_offset":(end < total).then_some(end)
+    })))
 }
 
 async fn file(

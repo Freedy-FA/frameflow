@@ -6,7 +6,7 @@ function createDraftLibrary({studio,current,persist,restore,next,busy}) {
   const box=document.querySelector("#st-drafts"), esc=escapeHtml;
   const note=document.querySelector("#draft-state");
   const uuid=()=>crypto.randomUUID();
-  const keys="plan report references studyTitles studyId studyRules topic notes level aspect voice subtitles music musicName source skill skillTiming quick undoSkill remix originalAudio".split(" ");
+  const keys="plan report references studyTitles studyId studyRules topic notes trend level aspect voice subtitles music musicName source skill skillTiming quick undoSkill remix originalAudio".split(" ");
   const snapshot=d=>{
     const data=Object.fromEntries(keys.map(k=>[k,d[k]]));
     // Explicitly saved studies own retellings. They are not part of a board.

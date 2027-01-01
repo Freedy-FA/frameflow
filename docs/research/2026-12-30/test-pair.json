@@ -1,0 +1,72 @@
+{
+  "binary_sha256": "6a80ae85373548f420bb18db969fa770153b75677c1f0f972bca368be507c395",
+  "X": {
+    "input_frames": 1200,
+    "clips": {
+      "C013": 17,
+      "C021": 25,
+      "C034": 9
+    },
+    "previews": {
+      "vertical": {
+        "size": [
+          360,
+          640
+        ],
+        "frames": 1050,
+        "cues": 7,
+        "srt_exact": true,
+        "gold_count": 30,
+        "gold_start": 510,
+        "active_blocks": 7
+      },
+      "square": {
+        "size": [
+          360,
+          360
+        ],
+        "frames": 1050,
+        "cues": 7,
+        "srt_exact": true,
+        "gold_count": 30,
+        "gold_start": 510,
+        "active_blocks": 7
+      }
+    }
+  },
+  "Y": {
+    "input_frames": 1200,
+    "clips": {
+      "C116": 9,
+      "C124": 17,
+      "C139": 25
+    },
+    "previews": {
+      "vertical": {
+        "size": [
+          360,
+          640
+        ],
+        "frames": 1050,
+        "cues": 7,
+        "srt_exact": true,
+        "gold_count": 30,
+        "gold_start": 510,
+        "active_blocks": 7
+      },
+      "square": {
+        "size": [
+          360,
+          360
+        ],
+        "frames": 1050,
+        "cues": 7,
+        "srt_exact": true,
+        "gold_count": 30,
+        "gold_start": 510,
+        "active_blocks": 7
+      }
+    }
+  },
+  "kit_sha256": "a315a1441ace9de91d887733a318c351f32d6ab5a59b9404d444cfc164868ba4"
+}

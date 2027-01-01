@@ -74,7 +74,8 @@ def exercise(browser, client, root, url, output):
         dialog.locator("[type=submit]").click()
         at(".sk-sheet").wait_for()
         assert "光影对照" in at(".sk-sheet").inner_text()
-        assert len(client.get(url + "/api/studio/skills").json()) == 4
+        saved = [s for s in client.get(url + "/api/studio/skills").json() if s.get("updated_at")]
+        assert [s["rules"]["name"] for s in saved] == ["光影对照"]
         click("quick")
         assert not at("[data-bind=voice]").is_checked()
         assert at("[data-bind=source]").input_value() == "local"

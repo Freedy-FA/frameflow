@@ -39,12 +39,14 @@ jobs:
           folder="frameflow-v$version-${{ matrix.platform }}"
           mkdir "$folder" dist smoke
           cp README.md LICENSE .env.example "$folder/"
+          mkdir -p "$folder/.agents/skills"
+          cp -R .agents/skills/frameflow .agents/skills/directing-stickman-videos "$folder/.agents/skills/"
           mkdir "$folder/docs"
           cp docs/*.md docs/frameflow-editor.jpg "$folder/docs/"
           ext=""
           if [[ "$RUNNER_OS" == Windows ]]; then
             ext=".exe"
-            cp "启动AI工作台.cmd" "启动frameflow.cmd" "$folder/"
+            cp "启动AI工作台.cmd" "启动frameflow.cmd" "启动热点选题.cmd" "$folder/"
           fi
           for bin in frameflow frameflow-mcp; do
             cp "target/release/$bin$ext" "$folder/"
@@ -57,17 +59,45 @@ jobs:
             tar -xzf "dist/$folder.tar.gz" -C smoke
           fi
           cd "smoke/$folder"
+          ./frameflow agent-skill | cmp - .agents/skills/frameflow/SKILL.md
+          ./frameflow stickman-skill | cmp - .agents/skills/directing-stickman-videos/SKILL.md
+          test -s .agents/skills/directing-stickman-videos/agents/openai.yaml
           ./frameflow serve &
           server=$!
           trap 'kill "$server" || true' EXIT
           curl --retry 8 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8787/ -o index.html
           grep -q '<title>frameflow ' index.html
           grep -q 'assets/editor.js' index.html
+          grep -q 'assets/director.js' index.html
+          curl -fsS http://127.0.0.1:8787/assets/director-paint.js | grep -F 'globalThis.FrameflowInk' >/dev/null
+          ./frameflow director | grep -F '"action": "catalog"' >/dev/null
+          grep -q 'assets/editor-reviews.js' index.html
+          curl -fsS http://127.0.0.1:8787/assets/editor-reviews.js | grep -F 'function FrameflowReviews' >/dev/null
+          ./frameflow timeline branch-version --help | grep -F 'SAVED_REVISION' >/dev/null
+          ./frameflow timeline pack --help | grep -F -- '--saved-revision' >/dev/null
+          ./frameflow timeline relink --help | grep -F -- '--dry-run' >/dev/null
+          ./frameflow timeline show --help | grep -F -- '--review-number' >/dev/null
+          ./frameflow skill-materials --help | grep -F 'stickman' >/dev/null
+          echo '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | ./frameflow-mcp > tools.json
+          grep -F 'branch_timeline' tools.json >/dev/null
+          grep -F 'pack_timeline' tools.json >/dev/null
+          grep -F 'relink_timeline' tools.json >/dev/null
+          grep -F 'review_timeline' tools.json >/dev/null
+          grep -F 'install_skill_materials' tools.json >/dev/null
+          grep -F 'stickman_director' tools.json >/dev/null
+          grep -F 'get_stickman_skill' tools.json >/dev/null
+          grep -F '"review_number"' tools.json >/dev/null
           grep -q 'assets/rhythm.js' index.html
           grep -q 'assets/distribution.js' index.html
+          grep -q 'assets/trends.js' index.html
+          curl -fsS http://127.0.0.1:8787/assets/trends.js | grep 'createTrends' >/dev/null
+          ./frameflow trend-sources | grep 'bili_video' >/dev/null
           curl -fsS http://127.0.0.1:8787/assets/distribution.js | grep 'createDistribution' >/dev/null
           curl -fsS http://127.0.0.1:8787/assets/coast.jpg -o demo-cover.jpg
           test -s demo-cover.jpg
+          curl -fsS http://127.0.0.1:8787/assets/stickman.jpg -o stickman-cover.jpg
+          test -s stickman-cover.jpg
+          ./frameflow skills | grep -F '"material_pack": "stickman"' >/dev/null
           # Consume the full response so the producer never writes to a closed pipe under pipefail.
           curl -fsS -H 'X-Frameflow: studio' http://127.0.0.1:8787/api/studio/timelines | grep -F '[]' >/dev/null
           ./frameflow health | grep -F '"status": "ok"' >/dev/null

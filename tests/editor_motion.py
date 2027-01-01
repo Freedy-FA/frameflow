@@ -35,6 +35,29 @@ def run(root, c, base):
     def suggest(prompt, **extra):
         return post("/suggest", prompt=prompt, clip=1, playhead=4, **extra)
 
+    # Build and retime the same editable push-in without touching the project.
+    split = [dict(op="split", clip=1, at=80)]
+    plan = suggest("第1段推近回落到160%；第 2 段套用第 1 段运镜", prior=split)
+    assert [o["op"] for o in plan["ops"]] == ["split", "paste_keys", "paste_keys"]
+    assert plan["ops"][1]["keys"] == plan["ops"][2]["keys"]
+    clips = post(dry_run=True, ops=plan["ops"])["timeline"]["clips"]
+    for clip, at in zip(clips, [39, 19]):
+        assert clip["zoom"] == clip["motion"]["zoom"] == 100
+        assert clip["keys"][7] == dict(at=at, camera=dict(zoom=160, x=50, y=50))
+    # The red stripe narrows as the centered crop gets closer, then returns.
+    rgb = post("/preview", ops=plan["ops"])
+    for frame in (0, 79, 80, 119):
+        assert rgb(frame, 90, 80)[0] > 200, frame
+    for frame in (39, 99):
+        assert rgb(frame, 90, 80)[0] < 40, frame
+    push = suggest("平滑推近到140%")["ops"][0]
+    assert push["keys"][-1] == dict(at=119, camera=dict(zoom=140, x=50, y=50))
+    for prompt in ("第2段套用第1段运镜", "第1段套用第0段运镜", "推近回落到301%",
+                   "平滑推近到99%", "第1段平滑推近；第1段推近回落"):
+        suggest(prompt, prior=split, status=400)
+    assert c.get(url).json() == p
+    print("Editable smooth motion, cross-clip retiming, rendered peaks and collision guards passed")
+
     marks = [dict(op="mark", clip=1, at=i, text="场景"+str(i)) for i in [0, 31, 119]]
     plan = suggest("按标记生成章节", prior=marks)
     assert [(o["start"], o["frames"]) for o in plan["ops"][3:]] == [(0, 31), (31, 75), (119, 1)]

@@ -2,6 +2,7 @@
 //! saved before touching a creator page. A restart never replays an attempt.
 mod accounts;
 mod browser;
+pub(super) use browser::DrawingStage;
 mod driver;
 mod sites;
 #[cfg(test)]

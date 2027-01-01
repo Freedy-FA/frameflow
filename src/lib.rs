@@ -19,6 +19,9 @@ mod providers;
 mod publish;
 mod store;
 mod studio;
+pub use models::{Stage, TaskPage, TaskSummary};
+pub use studio::editor::portable::{ArchiveReport, PackInventory, inspect_project_archive};
+pub use studio::editor::{FPS as TIMELINE_FPS, LIMIT as TIMELINE_LIMIT};
 #[cfg(test)]
 mod workflow_tests;
 

@@ -26,7 +26,8 @@ def exercise(browser, client, binary, url, output):
     page.route("**/*", local_only)
     api = url + "/api/studio/skills"
     builtins = client.get(api).json()
-    original = dict(builtins[-1]["rules"], name="黑白海岸", look="mono",
+    coast = next(row for row in builtins if row.get("material_pack") == "coast")
+    original = dict(coast["rules"], name="黑白海岸", look="mono",
                     rhythm="开头连续切换细节。\n结尾放慢，停留在夜色里。")
     request = dict(rules=original, timing=[1, 1.5, 1.5, 2, 2, 2.5, 3], level="timing", aspect="vertical")
     with tempfile.TemporaryDirectory() as other:
@@ -60,12 +61,12 @@ def exercise(browser, client, binary, url, output):
         at("#st-catalog .sk-card").first.wait_for()
         load_file(data + b"\n### extra\nhttps://example.invalid/ignored.png")
         at("#st-skills [role=status]:visible").wait_for()
-        assert not at("#st-rule-editor").is_visible() and len(client.get(api).json()) == 3
+        assert not at("#st-rule-editor").is_visible() and client.get(api).json() == builtins
         load_file(b"\xef\xbb\xbf" + data.replace(b"\n", b"\r\n"))
         at("#st-rule-editor").wait_for()
         capture("check-import")
         assert at("#st-rule-editor [name=rhythm]").input_value() == original["rhythm"]
-        assert len(client.get(api).json()) == 3
+        assert client.get(api).json() == builtins
         at("#st-rule-editor [type=submit]").click()
         at("#st-rule-editor").wait_for(state="hidden")
         saved = client.get(api).json()[0]
@@ -75,7 +76,7 @@ def exercise(browser, client, binary, url, output):
         at("#st-rule-editor [type=submit]").click()
         at("#st-rule-editor").wait_for(state="hidden")
         entries = client.get(api).json()
-        assert len(entries) == 5 and entries[1] == saved and entries[0]["id"] != saved["id"]
+        assert entries[2:] == builtins and entries[1] == saved and entries[0]["id"] != saved["id"]
         at("#st-skills [data-dismiss]").click()
         at("[data-st=example]").click()
         at("[data-render]:enabled").wait_for()

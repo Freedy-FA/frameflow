@@ -1,3 +1,12 @@
+// Shared by the shot picker, storyboard and timeline. Installing a pack
+// never assigns a shot or creates a project on the server.
+function installSkillMaterials(pack) {
+  return api("/api/studio/skills/materials", {
+    method:"POST", headers:{"X-Frameflow":"studio","Content-Type":"application/json"},
+    body:JSON.stringify({pack})
+  });
+}
+
 function montageInfo(task) {
   if (!task.montage) return "";
   const { clips, aspect } = task.montage;
@@ -22,6 +31,7 @@ async function openMaterials(initial, onSave, onCreate) {
   let choices = shots.map((shot,i) => ({ index: shot.index, keyword: "", material_id: null, in_seconds: 0, ...task.shot_plan?.[i] }));
   const library = await api("/api/materials");
   const items = new Map(library.items.map(m => [m.id,m]));
+  let animationPack = null;
   if (dialog.open) return;
   let current = 0, tab = "library", dirty = false, busy = false, hits = [], searched = false;
   const results = $("#material-results");
@@ -113,13 +123,19 @@ async function openMaterials(initial, onSave, onCreate) {
     $("#material-upload").hidden = local || online;
     $("#material-search").hidden = !(local || online);
     source.hidden = !online;
+    const animations = $('[data-do="stickman"]');
+    animations.hidden = !local;
+    animations.textContent = animationPack ? "← 返回素材库" : "＋ 火柴人动画";
+    animations.title = animationPack ? "恢复当前关键词筛选" : "把 6 段内置动画加入素材库，保留当前镜头选择";
     $('[data-do="search"]').hidden = !online;
     results.hidden = !(local || online);
     const guide = $("#material-guide");
     guide.hidden = !local && !online;
     if (guide.hidden) return;
     const query = keyword.value.trim().toLowerCase();
-    if (local) {
+    if (animationPack) {
+      guide.textContent = "正在预览 6 段火柴人动画。已保留本镜头的关键词和选材，返回素材库或编辑关键词可恢复筛选。";
+    } else if (local) {
       guide.textContent = "关键词按文件名筛选并随镜头保存。自动匹配参考色彩、画幅和时长，不识别物体。";
     } else {
       guide.innerHTML = pexels && !library.pexels
@@ -127,7 +143,10 @@ async function openMaterials(initial, onSave, onCreate) {
         : `搜索仅发送关键词，建议使用英文。导入前请核对署名、修改与使用要求。 ${pexels ? '<a href="https://www.pexels.com/" target="_blank" rel="noreferrer">Videos by Pexels ↗</a>' : '<a href="https://commons.wikimedia.org/" target="_blank" rel="noreferrer">Wikimedia Commons ↗</a>'}`;
     }
     $('[data-do="search"]').disabled = pexels && !library.pexels;
-    const list = local ? [...items.values()].filter(m => m.id === choice().material_id || m.name.toLowerCase().includes(query)) : hits;
+    // Preview in story order even when this shot has a saved search term.
+    const list = animationPack ? [...animationPack.values()] :
+      local ? [...items.values()].filter(m => m.id === choice().material_id || m.name.toLowerCase().includes(query)) : hits;
+    if (animationPack && selected() && !animationPack.has(choice().material_id)) list.unshift(selected());
     if (!list.length) {
       const text = local ? items.size ? "没有同名素材，试试清空关键词或在线查找。" : "还没有素材。批量导入自己的视频和图片，或在线找素材。"
         : searched ? "没有可用结果，试试英文关键词或切换图片与视频。" : "输入本镜头需要的画面，例如 waterfalls，点击搜索。";
@@ -135,13 +154,15 @@ async function openMaterials(initial, onSave, onCreate) {
       return;
     }
     const used = new Set(choices.map(c => c.material_id));
-    list.sort((a,b) => Number(b.id === choice().material_id) - Number(a.id === choice().material_id) || Number(enough(b)) - Number(enough(a)));
+    if (!animationPack) list.sort((a,b) => Number(b.id === choice().material_id) - Number(a.id === choice().material_id) || Number(enough(b)) - Number(enough(a)));
     results.innerHTML = list.map(m => {
       const picked = choice().material_id === m.id;
       const label = !enough(m) ? "时长不足" : picked ? "✓ 已选" : !local ? "导入并选用" : used.has(m.id) ? "再次选用" : "选用";
       const specs = `${m.width}×${m.height} · ${m.duration_seconds ? time(m.duration_seconds) : "图片"}`;
       return `<article class="material-card ${picked ? "picked" : ""}">
-        <img loading="lazy" referrerpolicy="no-referrer" src="${escapeHtml(local ? thumb(m) : m.thumbnail)}" alt="${escapeHtml(m.name)}">
+        ${animationPack?.has(m.id)
+          ? `<video controls muted playsinline preload="none" poster="${thumb(m)}" src="/api/materials/${m.id}/preview" aria-label="预览${escapeHtml(m.name)}"></video>`
+          : `<img loading="lazy" referrerpolicy="no-referrer" src="${escapeHtml(local ? thumb(m) : m.thumbnail)}" alt="${escapeHtml(m.name)}">`}
         <b title="${escapeHtml(m.name)}">${escapeHtml(m.name)}</b>
         <small>${specs}${m.bytes ? " · " + (m.bytes / 1048576).toFixed(1) + " MiB" : ""}</small>
         ${creditLine(m)}
@@ -155,6 +176,7 @@ async function openMaterials(initial, onSave, onCreate) {
     candidates();
   }
   function go(index) {
+    animationPack = null;
     current = index;
     hits = [];
     searched = false;
@@ -226,6 +248,7 @@ async function openMaterials(initial, onSave, onCreate) {
   };
   source.onchange = () => { hits = []; searched = false; candidates(); };
   keyword.oninput = () => {
+    animationPack = null;
     choice().keyword = keyword.value;
     change();
     source.onchange();
@@ -265,7 +288,7 @@ async function openMaterials(initial, onSave, onCreate) {
     const button = event.target.closest("button");
     if (!button || busy) return;
     const {tab:nextTab,shot:index,do:action,id} = button.dataset;
-    if (nextTab) { tab = nextTab; candidates(); return; }
+    if (nextTab) { animationPack = null; tab = nextTab; candidates(); return; }
     if (index != null) return go(Number(index));
     if (action === "close") return close();
     if (action === "export") return exportList();
@@ -275,6 +298,18 @@ async function openMaterials(initial, onSave, onCreate) {
     }
     if (action === "mark") return mark($("#compare-shots video").currentTime);
     if (action === "clear") return select(null);
+    if (action === "stickman" && animationPack) {
+      animationPack = null;
+      candidates();
+      return status("已返回素材库，动画可按「火柴人」搜索。");
+    }
+    if (action === "stickman") return run("正在载入火柴人动画…", async () => {
+      const pack = await installSkillMaterials("stickman");
+      animationPack = new Map(pack.items.map(m => [m.id,m]));
+      for (const item of pack.items) items.set(item.id, item);
+      candidates();
+      status(`火柴人动画已入库 · ${pack.items.length} 段。当前选材已保留。`);
+    });
     if (action === "select") return select(items.get(id));
     if (action === "match") return run("正在比较画面和可用时长…",async () => {
       const before = choices.filter(missing).length;

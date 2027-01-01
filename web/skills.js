@@ -2,7 +2,7 @@
 
 // The selected Skill is a versioned library entry. Draft analyses and source
 // video IDs stay separate so a new project can start from the rules alone.
-function createSkillLibrary({studio, activate, changed, isBusy, hasPlan, trySkill}) {
+function createSkillLibrary({studio, activate, changed, isBusy, hasPlan, trySkill, openExample}) {
   const esc = escapeHtml;
   const modal = document.querySelector("#st-skills");
   const editor = document.querySelector("#st-rule-editor");
@@ -15,6 +15,18 @@ function createSkillLibrary({studio, activate, changed, isBusy, hasPlan, trySkil
   const selection = item => ({id:item.id, revision:item.revision});
   let items = [];
   const byId = id => items.find(item => item.id === id);
+  function packFor(key) {
+    const item=key&&byId(key.id);
+    return item&&!item.updated_at&&item.revision===key.revision?item.material_pack:null;
+  }
+  function sample(item) {
+    const pack=packFor(item);
+    if(pack!=="stickman"&&pack!=="coast")return "";
+    return `<button class="sk-sample" data-sk="sample">
+      <img src="/assets/${pack}.jpg" alt="" loading="lazy">
+      <span>${pack==="stickman"?"打开动画分镜 · 6 段入库":"试剪海岬的一天 · 7 张入库"} ↗</span>
+    </button>`;
+  }
   const options = (list, current) => Object.entries(list).map(([key,label]) =>
     `<option value="${key}" ${key===current?"selected":""}>${label}</option>`).join("");
 
@@ -39,7 +51,7 @@ function createSkillLibrary({studio, activate, changed, isBusy, hasPlan, trySkil
     if(!items.length)return "";
     return `<div class="sk-strip">
       <div class="st-row"><h3>用 Skill 直接创作</h3><button class="text-button" data-st="library">全部 ${items.length} 个 Skill ↗</button></div>
-      <div class="sk-grid">${items.slice(0,3).map(item=>`<button class="sk-pick" data-st="use" data-id="${esc(item.id)}">
+      <div class="sk-grid">${items.slice(0,4).map(item=>`<button class="sk-pick" data-st="use" data-id="${esc(item.id)}">
         <span><strong>${esc(item.rules.name)}</strong><b>↗</b></span>
         ${cue(item)}</button>`).join("")}</div>
     </div>`;
@@ -56,6 +68,8 @@ function createSkillLibrary({studio, activate, changed, isBusy, hasPlan, trySkil
           <div class="st-row"><strong>${esc(item.rules.name)}</strong><small>${modes[item.level]}</small></div>
           ${cue(item)}
           <p>${esc(item.rules.summary)}</p>
+          ${sample(item)}
+          ${packFor(item)==="stickman"?'<button class="mini-button publish" data-sk="direct">用自己的文案做动画 ↗</button>':""}
           <details><summary>查看创作规则</summary>${rulesView(item.rules)}
             ${item.timing.length?`<small>逐镜时长（秒）<br>${esc(item.timing.join(" / "))}</small>`:""}
             ${item.markers?.length?`<small>${item.markers.length} 个动作标记</small><ol>${item.markers.map(m=>`<li>镜 ${m.shot} +${m.offset_frames} 帧　${esc(m.text)}</li>`).join("")}</ol>`:""}
@@ -236,6 +250,8 @@ function createSkillLibrary({studio, activate, changed, isBusy, hasPlan, trySkil
     message(modal);
     try{
       switch(button.dataset.sk){
+        case "sample":modal.close();return openExample(packFor(item));
+        case "direct":modal.close();return window.openDirector();
         case "try":modal.close();return trySkill(item.id);
         case "use":return use(item.id);
         case "edit":return edit(item,!!item.updated_at);
@@ -248,7 +264,7 @@ function createSkillLibrary({studio, activate, changed, isBusy, hasPlan, trySkil
       }
     }catch(error){message(modal,error.message);}
   };
-  return {load,open,picks,use,edit,actions,rulesView,selection,download,lookName:k=>looks[k]||"原色"};
+  return {load,open,picks,use,edit,actions,rulesView,selection,download,packFor,lookName:k=>looks[k]||"原色"};
 }
 
 function rhythmBar(times,look) {

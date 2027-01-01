@@ -5,16 +5,19 @@ mod broll;
 mod captions;
 mod cleanup;
 mod dialogue;
+mod director;
 mod episode;
 mod excerpts;
 mod grouping;
 pub(crate) mod handoff;
+mod inspection;
 mod media;
 mod motion;
 mod phrase;
-mod portable;
+pub(crate) mod portable;
 mod precision;
 mod render;
+mod reviews;
 mod seed;
 mod speech;
 #[cfg(test)]
@@ -47,6 +50,7 @@ use std::{
     },
 };
 use timeline::*;
+pub use timeline::{FPS, LIMIT};
 use tokio::{
     fs,
     sync::{Mutex, Semaphore, oneshot},
@@ -84,10 +88,13 @@ pub(super) fn routes() -> Router<AppState> {
         .merge(episode::routes())
         .merge(excerpts::routes())
         .merge(trials::routes())
+        .route("/director", post(director::handle))
         .route("/timelines", get(list).post(create))
         .route("/timeline-source", post(source))
         .route("/timeline-source/scenes", post(scenes))
         .route("/timelines/{id}", get(open).post(commit))
+        .route("/timelines/{id}/inspect", post(inspection::proposed))
+        .route("/timelines/{id}/reviews", post(reviews::write))
         .route("/timelines/{id}/suggest", post(suggest))
         .route("/timelines/{id}/speech-groups", post(speech_groups))
         .route("/timelines/{id}/transcribe", post(transcribe))
@@ -99,6 +106,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/timelines/{id}/waveform/{clip}", post(waveform))
         .route("/timelines/{id}/filmstrip/{clip}", post(filmstrip))
         .route("/timelines/{id}/export", post(export))
+        .route("/timelines/{id}/pack", post(portable::pack))
         .route("/timelines/{id}/srt", get(srt))
         .route("/timelines/{id}/transcript.srt", get(transcript_srt))
         .route("/edits/{id}", get(progress).post(cancel))
@@ -114,6 +122,16 @@ pub(super) fn routes() -> Router<AppState> {
 }
 pub(super) fn assets() -> Router<AppState> {
     Router::new()
+        .merge(director::assets())
+        .route(
+            "/assets/editor-reviews.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../../../web/editor-reviews.js"),
+                )
+            }),
+        )
         .route(
             "/assets/editor-voice.js",
             get(|| async {
@@ -196,9 +214,10 @@ fn path(s: &AppState, id: Uuid) -> PathBuf {
 }
 async fn load(s: &AppState, id: Uuid, revision: Option<u64>) -> Result<Project> {
     let bytes = fs::read(path(s, id)).await.context("无法读取时间线工程")?;
-    let p: Project = serde_json::from_slice(&bytes).context("工程记录损坏")?;
+    let mut p: Project = serde_json::from_slice(&bytes).context("工程记录损坏")?;
     ensure!(p.id == id, "工程编号不一致");
     p.timeline.validate()?;
+    reviews::prepare_numbers(&mut p)?;
     if revision.is_some_and(|v| v != p.revision) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::AlreadyExists,
@@ -236,13 +255,10 @@ async fn save(s: &AppState, editor: &Editor, p: &Project, previous: Option<u64>)
 }
 
 fn view(p: &Project, c: &Catalog) -> Value {
-    let versions = p.versions.iter().rev().map(|v| json!({
-        "revision":v.revision, "name":v.name, "created_at":v.created_at,
-        "frames":v.timeline.total(), "count":v.timeline.clips.len(), "aspect":v.timeline.aspect,
-        "current":v.timeline == p.timeline,
-    })).collect::<Vec<_>>();
+    let versions = inspection::versions(p).collect::<Vec<_>>();
     let transcript = p.timeline.transcript();
     json!({"id":p.id,"revision":p.revision,"updated_at":p.updated_at,"timeline":p.timeline,
+        "review_pins":reviews::pins(p),
         "versions":versions,"based_on":p.based_on,
         "frames":p.timeline.total(),"fps":FPS,"assets":media::assets(c),"undo":p.undo.len(),"redo":p.redo.len(),
         "transcript":transcript,"speech_groups":grouping::suggested(&transcript)})
@@ -272,12 +288,24 @@ async fn list(State(s): State<AppState>) -> Answer {
         items.into_iter().map(|(_, v)| v).collect(),
     )))
 }
+#[derive(Serialize)]
+struct SourceInfo {
+    #[serde(flatten)]
+    asset: Asset,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    duration_seconds: Option<f64>,
+}
+
 async fn source(
     State(s): State<AppState>,
     Extension(ed): Extension<Editor>,
     Json(media): Json<Media>,
-) -> Answer<Asset> {
-    Ok(Json(ed.cache.resolve(&s, media).await?.asset))
+) -> Answer<SourceInfo> {
+    let src = ed.cache.resolve(&s, media).await?;
+    Ok(Json(SourceInfo {
+        asset: src.asset,
+        duration_seconds: src.duration_seconds,
+    }))
 }
 
 #[derive(Deserialize)]
@@ -311,14 +339,27 @@ async fn scenes(
     Ok(Json(json!({"scenes":spans,"fps":FPS})))
 }
 
+#[derive(Deserialize)]
+struct CreateOptions {
+    #[serde(default)]
+    summary: bool,
+}
+
 async fn create(
     State(s): State<AppState>,
     Extension(ed): Extension<Editor>,
+    axum::extract::Query(options): axum::extract::Query<CreateOptions>,
     Json(seed): Json<seed::Seed>,
 ) -> Answer {
-    let p = Project::new(seed.build(&s, &ed.cache).await?);
+    let p = seed.build(&s, &ed.cache).await?;
     let c = ed.cache.catalog(&s, &p.timeline).await?;
+    // save checks the source revision again under the write lock after probing.
     save(&s, &ed, &p, None).await?;
+    if options.summary {
+        let mut result = inspection::summary(&p, None);
+        result["based_on"] = json!(p.based_on);
+        return Ok(Json(result));
+    }
     Ok(Json(view(&p, &c)))
 }
 
@@ -326,8 +367,15 @@ async fn open(
     State(s): State<AppState>,
     Extension(ed): Extension<Editor>,
     Path(id): Path<Uuid>,
+    axum::extract::Query(query): axum::extract::Query<inspection::Options>,
 ) -> Answer {
-    let p = load(&s, id, None).await?;
+    let p = load(&s, id, query.revision).await?;
+    if let Some(saved) = query.saved_revision {
+        return query.named_cut(&s, &ed, p, saved).await;
+    }
+    if let Some(result) = query.inspect(&p, None)? {
+        return Ok(Json(result));
+    }
     let c = ed.cache.catalog(&s, &p.timeline).await?;
     Ok(Json(view(&p, &c)))
 }
@@ -342,6 +390,8 @@ struct Changes {
     history: Option<String>,
     #[serde(default)]
     dry_run: bool,
+    #[serde(default)]
+    summary: bool,
 }
 async fn commit(
     State(s): State<AppState>,
@@ -360,11 +410,15 @@ async fn commit(
     }
     let c = ed.cache.catalog(&s, &p.timeline).await?;
     if r.dry_run {
-        return Ok(Json(
-            json!({"dry_run":true,"revision":r.revision,"timeline":p.timeline,"frames":p.timeline.total(),"assets":media::assets(&c),"transcript":p.timeline.transcript()}),
-        ));
+        if r.summary {
+            return Ok(Json(inspection::summary(&p, Some(r.revision))));
+        }
+        return Ok(Json(inspection::dry_run(&p, &c, r.revision)));
     }
     save(&s, &ed, &p, Some(r.revision)).await?;
+    if r.summary {
+        return Ok(Json(inspection::summary(&p, None)));
+    }
     Ok(Json(view(&p, &c)))
 }
 
@@ -583,7 +637,11 @@ impl Drop for Scratch {
 #[serde(deny_unknown_fields)]
 struct Preview {
     revision: u64,
+    saved_revision: Option<u64>,
     ops: Option<Vec<Op>>,
+    // Omit to stream the usual video. An empty list samples automatically.
+    sample_frames: Option<Vec<u32>>,
+    review: Option<reviews::Reference>,
 }
 
 async fn preview(
@@ -637,10 +695,36 @@ async fn render_file(
 ) -> std::result::Result<Response, Error> {
     let p = load(&s, id, Some(r.revision)).await?;
     // Audition a proposed edit without touching the project or its history.
-    let timeline = match r.ops {
-        Some(ops) => p.timeline.apply(&ops)?,
-        None => p.timeline,
+    let timeline = match (r.saved_revision, r.ops) {
+        (Some(saved), None) if r.review.is_none() => p.saved_cut(saved)?.timeline.clone(),
+        (Some(_), _) => {
+            return Err(Error(anyhow::anyhow!(
+                "命名版本预览不能与试剪操作或批注混用"
+            )));
+        }
+        (None, Some(ops)) => p.timeline.apply(&ops)?,
+        (None, None) => p.timeline,
     };
+    let (requested, region) = if let Some(reference) = &r.review {
+        if r.sample_frames.is_some() {
+            return Err(Error(anyhow::anyhow!(
+                "批注自动选帧，请勿同时传 sample_frames"
+            )));
+        }
+        let (frames, region) = reference.inspect(&p.reviews, &timeline)?;
+        (Some(frames), region)
+    } else {
+        (r.sample_frames, None)
+    };
+    let samples = requested
+        .map(|frames| {
+            inspection::samples(frames, timeline.total(), output == render::Output::Preview)
+        })
+        .transpose()?;
+    let output = samples
+        .as_ref()
+        .and_then(|v| v.last())
+        .map_or(output, |last| render::Output::Samples(last + 1));
     let c = ed.cache.catalog(&s, &timeline).await?;
     let _permit = ed.encoders.acquire().await.context("渲染已关闭")?;
     let work = s
@@ -665,9 +749,40 @@ async fn render_file(
         } else {
             "result.mp4"
         });
-        let res = ServeFile::new(file)
+        if let Some(samples) = samples {
+            use base64::{Engine, engine::general_purpose::STANDARD};
+            let columns = samples
+                .len()
+                .min(if timeline.aspect == "landscape" { 2 } else { 3 });
+            let size = render::preview_size(&timeline.aspect)?;
+            let outline = region.map(|r| r.outline(size)).unwrap_or_default();
+            let jpeg = media::contact_sheet(&s, &file, &samples, columns, &outline).await?;
+            load(&s, id, Some(r.revision)).await?;
+            let mut sheet = json!({
+                "id":id, "revision":r.revision, "frames":timeline.total(), "fps":FPS,
+                "aspect":timeline.aspect, "sample_frames":samples, "columns":columns,
+                "frame_context":inspection::frame_context(&timeline, &timeline.transcript(), &samples),
+                "jpeg_base64":STANDARD.encode(jpeg)
+            });
+            if let Some(saved) = r.saved_revision {
+                sheet["saved_revision"] = json!(saved);
+            }
+            if let Some(reference) = r.review {
+                sheet["review"] = json!(reference);
+                sheet["region"] = json!(region);
+            }
+            return Ok(Json(sheet).into_response());
+        }
+        let mut res = ServeFile::new(file)
             .try_call(axum::http::Request::new(Body::empty()))
             .await?;
+        // A second window can commit while this request is waiting for an
+        // encoder or rendering. Check every preview before streaming it.
+        load(&s, id, Some(r.revision)).await?;
+        if let Some(saved) = r.saved_revision {
+            res.headers_mut()
+                .insert("x-frameflow-saved-revision", saved.into());
+        }
         Ok(res.into_response())
     }
     .await;
@@ -680,6 +795,42 @@ struct Export {
     revision: u64,
     rights_confirmed: bool,
     aspect: Option<String>,
+    #[serde(default, deserialize_with = "request_id")]
+    request_id: Option<Uuid>,
+}
+
+// Omitting the key opts into independent exports. An explicit null or typo
+// must never silently turn a retry into an independent export.
+fn request_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Uuid>, D::Error> {
+    Uuid::deserialize(d).map(Some)
+}
+
+impl Export {
+    fn replay(&self, project: Uuid, previous: VideoTask) -> Result<VideoTask> {
+        if previous.edit.as_ref().is_some_and(|edit| {
+            let canvas = &edit.timeline.aspect;
+            let original = edit.source_aspect.as_ref().unwrap_or(canvas);
+            edit.project_id == project
+                && edit.revision == self.revision
+                && self.aspect.as_ref().unwrap_or(original) == canvas
+        }) {
+            // A later ordinary render can replace this task's default preview.
+            // Do not present a different video as the requested export.
+            if previous.rendered_path.is_none()
+                && !(previous.stage == Stage::Rendering && previous.file_path.is_some())
+            {
+                return Ok(previous);
+            }
+        }
+        Err(std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            format!(
+                "request_id 已用于任务 {}，请核对原工程、版本、画幅和后续渲染记录",
+                previous.id
+            ),
+        )
+        .into())
+    }
 }
 
 async fn export(
@@ -693,11 +844,19 @@ async fn export(
             "请确认有权使用本次剪辑的素材、声音和文字"
         )));
     }
+    // Recover the accepted snapshot even if the editor has advanced since
+    // submission. Never apply the old request to a newer revision.
+    if let Some(key) = r.request_id
+        && let Some(previous) = s.store.export_by_request(key).await
+    {
+        return Ok(Json(r.replay(id, previous)?));
+    }
     let mut timeline = load(&s, id, Some(r.revision)).await?.timeline;
     // Project history and its active canvas must stay unchanged. Validate
     // the derived cut before creating any render job.
     let source_aspect = r
         .aspect
+        .clone()
         .filter(|a| *a != timeline.aspect)
         .map(|a| std::mem::replace(&mut timeline.aspect, a));
     let c = ed.cache.catalog(&s, &timeline).await?;
@@ -705,9 +864,9 @@ async fn export(
         return Err(Error(anyhow::anyhow!("主轨为空，请先添加视频或图片")));
     }
     let mut task = VideoTask::new(Stage::Rendering, timeline.title.clone());
+    task.request_id = r.request_id;
     task.description = timeline.description.clone();
     task.tags = timeline.tags.clone();
-    let count = timeline.clips.len();
     task.edit = Some(Snapshot {
         project_id: id,
         revision: r.revision,
@@ -715,10 +874,34 @@ async fn export(
         timeline,
         assets: media::assets(&c),
     });
+    // A disconnected HTTP client must not leave a durably registered task
+    // without a worker. Finish registration and enqueueing independently.
+    let (task, created) = tokio::spawn(start_export(s, ed, c, task))
+        .await
+        .context("无法启动导出任务")??;
+    Ok(Json(if created { task } else { r.replay(id, task)? }))
+}
+
+async fn start_export(
+    s: AppState,
+    ed: Editor,
+    c: Catalog,
+    task: VideoTask,
+) -> Result<(VideoTask, bool)> {
     let job = Uuid::parse_str(&task.id).context("任务编号无效")?;
+    let count = task
+        .edit
+        .as_ref()
+        .context("缺少时间线")?
+        .timeline
+        .clips
+        .len();
+    let (task, created) = s.store.register_export(task).await?;
+    if !created {
+        return Ok((task, false));
+    }
     let done = Arc::new(AtomicUsize::new(0));
     let (tx, rx) = oneshot::channel();
-    let task = s.store.save(task).await?;
     ed.jobs.lock().await.insert(
         job,
         Job {
@@ -769,7 +952,7 @@ async fn export(
             tracing::error!(%e,"saving timeline export failed");
         }
     });
-    Ok(Json(task))
+    Ok((task, true))
 }
 async fn progress(Extension(ed): Extension<Editor>, Path(id): Path<Uuid>) -> Answer {
     let jobs = ed.jobs.lock().await;

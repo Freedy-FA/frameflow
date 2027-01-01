@@ -19,6 +19,97 @@ impl Drop for TestRoot {
     }
 }
 
+#[tokio::test]
+async fn export_registration_is_atomic_and_preserves_failed_attempts() -> anyhow::Result<()> {
+    let root = TestRoot(std::env::temp_dir().join(uuid::Uuid::new_v4().to_string()));
+    tokio::fs::create_dir(&root.0).await?;
+    let path = root.0.join("tasks.json");
+    let store = TaskStore::load(path.clone()).await?;
+    let key = uuid::Uuid::new_v4();
+    let retry = || {
+        let mut task = VideoTask::new(Stage::Rendering, "retry".into());
+        task.request_id = Some(key);
+        task
+    };
+    let (a, b) = tokio::try_join!(
+        store.register_export(retry()),
+        store.register_export(retry())
+    )?;
+    assert_ne!(a.1, b.1, "only the winner starts a worker");
+    assert_eq!(a.0.id, b.0.id);
+    assert_eq!(a.0.updated_at, b.0.updated_at);
+    let mut failed = a.0;
+    failed.stage = Stage::Failed;
+    failed.last_error = Some("interrupted".into());
+    let failed = store.save(failed).await?;
+    let reopened = TaskStore::load(path).await?;
+    let (prior, created) = reopened.register_export(retry()).await?;
+    assert!(!created);
+    assert_eq!(prior.id, failed.id);
+    assert_eq!(prior.updated_at, failed.updated_at);
+    assert_eq!(prior.last_error, failed.last_error);
+    // Unkeyed submissions retain the original independent-export behavior.
+    for _ in 0..2 {
+        let task = VideoTask::new(Stage::Rendering, "another copy".into());
+        let (_, created) = reopened.register_export(task).await?;
+        assert!(created);
+    }
+    assert_eq!(reopened.list().await.len(), 3);
+    Ok(())
+}
+
+#[tokio::test]
+async fn status_waits_only_for_its_task_and_does_not_return_an_old_render() -> anyhow::Result<()> {
+    use tokio::time::{Duration, timeout};
+
+    let root = TestRoot(std::env::temp_dir().join(uuid::Uuid::new_v4().to_string()));
+    tokio::fs::create_dir(&root.0).await?;
+    let store = TaskStore::load(root.0.join("tasks.json")).await?;
+    let mut task = VideoTask::new(Stage::Rendering, "new cut".into());
+    task.rendered_path = Some("renders/old.mp4".into());
+    let task = store.save(task).await?;
+    let id = &task.id;
+    let busy = store
+        .status(id, Duration::from_millis(5), false)
+        .await
+        .unwrap();
+    assert!(busy.busy && busy.output_path.is_none());
+    assert_eq!(busy.updated_at, task.updated_at);
+    let wait = store.status(id, Duration::from_secs(30), false);
+    tokio::pin!(wait);
+    assert!(timeout(Duration::from_millis(10), &mut wait).await.is_err());
+    store
+        .save(VideoTask::new(Stage::Ready, "other".into()))
+        .await?;
+    assert!(timeout(Duration::from_millis(10), &mut wait).await.is_err());
+    store
+        .update(id, |t| {
+            t.stage = Stage::Ready;
+            t.rendered_path = Some("renders/new.mp4".into());
+            Ok(true)
+        })
+        .await?;
+    let done = timeout(Duration::from_secs(2), wait).await?.unwrap();
+    assert!(!done.busy && done.updated_at > busy.updated_at);
+    let output = done.output_path.unwrap();
+    assert!(output.is_absolute() && output.ends_with("renders/new.mp4"));
+    store
+        .update(id, |t| {
+            t.last_error = Some("interrupted".into());
+            Ok(true)
+        })
+        .await?;
+    assert!(
+        store
+            .status(id, Duration::ZERO, false)
+            .await
+            .unwrap()
+            .output_path
+            .is_none()
+    );
+    Ok(())
+}
+
 fn png(w: u32, h: u32) -> Vec<u8> {
     let mut bytes = std::io::Cursor::new(Vec::new());
     image::RgbImage::new(w, h)

@@ -150,6 +150,7 @@ summary { color:#49602d; cursor:pointer; font-weight:600 }
 .material-card { border:1px solid #e5e3db; border-radius:11px; overflow:hidden; display:flex; flex-direction:column; gap:5px; padding:8px }
 .material-card.picked { border-color:#81a458; background:#f4f9ec }
 .material-card img { width:100%; height:104px; background:#222520; border-radius:6px; object-fit:contain; color:white }
+.material-card video { width:100%; height:218px; background:#fff9ea; border-radius:6px; object-fit:contain }
 .material-card small { color:var(--muted); font-size:11px }
 .material-card button { margin-top:auto; min-height:31px }
 #material-upload { padding:6px 0 }

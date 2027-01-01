@@ -122,7 +122,8 @@ def agent_clients(url, ref_id, exe, tmp):
     before = len(calls)
     command("study", ref_id, allowed=False)
     choices = command("skills")
-    assert len(choices) == 3 and len(calls) == before
+    assert {s["rules"]["name"] for s in choices} == {"悬念科普", "节拍快剪", "生活纪实", "火柴人白板讲解"}
+    assert len(calls) == before
     study = command("study", ref_id, "--model-consent")
     file = Path(tmp)/"reviewed.json"
     file.write_text(json.dumps(study, ensure_ascii=False), encoding="utf-8")
@@ -360,7 +361,7 @@ def run(url):
     assert len(heard) == 2 and 23.8 < heard[-1] < 24.2, heard
     print("PASS: opt-in audio model receives bounded samples, silent references skipped")
     builtins = client.get(studio+"skills").json()
-    assert len(builtins) == 3
+    assert len(builtins) == 4
     manual = dict(rules=rules, level="timing", aspect="landscape")
     for invalid in ([], [0.249], [31], [1]*31, [30]*7):
         submit("skills", dict(manual, timing=invalid), status=400)

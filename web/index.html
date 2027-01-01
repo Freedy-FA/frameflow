@@ -8,6 +8,8 @@
     <link rel="stylesheet" href="/assets/app.css" />
     <link rel="stylesheet" href="/assets/studio.css" />
     <link rel="stylesheet" href="/assets/editor.css" />
+    <link rel="stylesheet" href="/assets/trends.css" />
+    <link rel="stylesheet" href="/assets/director.css" />
   </head>
   <body>
     <div class="app-shell">
@@ -18,6 +20,8 @@
         </a>
         <div class="nav-label">工作区</div>
         <a class="nav-item active" href="#workspace"><span class="nav-icon">▦</span>创作起点</a>
+        <a class="nav-item" href="#trends" title="热点选题" aria-label="热点选题"><span class="nav-icon" aria-hidden="true">◎</span>热点选题</a>
+        <button class="nav-item" data-director aria-label="火柴人导演"><span class="nav-icon" aria-hidden="true">✧</span>火柴人导演</button>
         <button class="nav-item" data-editor aria-label="打开时间线剪辑"><span class="nav-icon">✂</span>时间线剪辑</button>
         <button class="nav-item" data-library aria-label="打开视频 Skill 库"><span class="nav-icon">◇</span>Skill 库<span class="nav-count" id="skill-count">0</span></button>
         <button class="nav-item" data-studies><span class="nav-icon">▤</span>复述记录</button>
@@ -26,7 +30,7 @@
         <button class="nav-item" data-settings><span class="nav-icon">⚙</span>模型设置</button>
         <a class="nav-item" href="#tasks"><span class="nav-icon">◷</span>任务队列<span class="nav-count" id="task-count">0</span></a>
         <div class="sidebar-bottom">
-          <div class="local-card"><span class="local-dot"></span><div><b>本机工作台</b><small>AI 分析与分发按需联网</small></div></div>
+          <div class="local-card"><span class="local-dot"></span><div><b>本机工作台</b><small>热点、AI 与分发按需联网</small></div></div>
           <div class="version">frameflow <span>v0.1.0</span></div>
         </div>
       </aside>
@@ -37,16 +41,18 @@
           <div class="topbar-right"><span class="server-status" id="server-status"><i></i>正在连接本地服务</span><button class="icon-button" id="refresh" title="刷新任务">↻</button></div>
         </header>
 
+        <section id="trends" class="studio" aria-label="热点选题" hidden></section>
         <section id="studio" class="studio" aria-label="AI 视频创作">
           <div class="st-heading">
             <div><div class="eyebrow">frameflow / studio</div><h1>视频创作</h1></div>
-            <div class="st-row"><button class="mini-button publish" data-editor>✂&nbsp; 时间线剪辑</button><button class="mini-button" data-library>◇&nbsp; Skill 库</button>
+            <div class="st-row"><a href="#trends" class="mini-button trend-entry">◎&nbsp; 热点选题</a><button class="mini-button publish" data-editor>✂&nbsp; 时间线剪辑</button><button class="mini-button" data-library>◇&nbsp; Skill 库</button>
               <button class="mini-button" data-publisher>↗ 分发中心</button>
               <button class="mini-button" data-settings><span id="st-config"></span>模型设置</button></div>
           </div>
           <div class="episode-start">
             <button data-start="episode"><span aria-hidden="true">↗</span><span><b>做下一期</b><small>沿用上期剪法，换成本期内容</small></span></button>
             <button data-start="speech"><span aria-hidden="true">≋</span><span><b>剪口播</b><small>视频、录音或 SRT 均可开始</small></span></button>
+            <button data-director><span aria-hidden="true">✧</span><span><b>火柴人导演</b><small>从文案生成动画</small></span></button>
             <button data-start="example"><span aria-hidden="true">▷</span><span><b>试剪示例</b><small>海岬的一天 · 9 秒</small></span></button>
           </div>
           <div class="st-row draft-bar"><div id="editor-check">正在检查本机剪辑环境…</div>
@@ -144,6 +150,7 @@
           </div>
           <div class="flow-row" id="material-search">
             <input id="shot-keyword" type="text" maxlength="100" aria-label="当前镜头关键词" placeholder="当前镜头关键词，如 雪山 或 snowy mountains">
+            <button data-do="stickman" class="mini-button">＋ 火柴人动画</button>
             <select id="stock-source" aria-label="在线素材来源">
               <option value="commons_video">Commons 视频</option>
               <option value="commons_photo">Commons 图片</option>
@@ -249,7 +256,10 @@
     <dialog id="st-audition" class="studio st-modal" aria-labelledby="st-compare-title"></dialog>
     <script src="/assets/covers.js" defer></script>
     <script src="/assets/materials.js" defer></script>
+    <dialog id="director" aria-labelledby="di-title"></dialog>
     <script src="/assets/app.js" defer></script>
+    <script src="/assets/director-paint.js" defer></script>
+    <script src="/assets/director.js" defer></script>
     <script src="/assets/skills.js" defer></script>
     <script src="/assets/rhythm.js" defer></script>
       <script src="/assets/studies.js" defer></script>
@@ -257,11 +267,13 @@
     <script src="/assets/drafts.js" defer></script>
     <script src="/assets/reuse.js" defer></script>
     <script src="/assets/episodes.js" defer></script>
+    <script src="/assets/trends.js" defer></script>
     <script src="/assets/studio.js" defer></script>
     <script src="/assets/editor-live.js" defer></script>
     <script src="/assets/editor-phrase.js" defer></script>
     <script src="/assets/editor-cleanup.js" defer></script>
     <script src="/assets/editor-voice.js" defer></script>
+    <script src="/assets/editor-reviews.js" defer></script>
     <script src="/assets/editor.js" defer></script>
   </body>
 </html>

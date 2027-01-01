@@ -1,0 +1,19 @@
+{
+  "sha256": "6a80ae85373548f420bb18db969fa770153b75677c1f0f972bca368be507c395",
+  "snapshot": "2026-12-30T13:49:06+08:00",
+  "same_as": [
+    "test-tree.json (except sha256)",
+    "test-handoff.json (except sha256)",
+    "test-confirmation.json / named_version_ui"
+  ],
+  "source_sha256": {
+    "web/editor.js": "e3ad9406a05bea01fad7d0da7b894adaf0e251ddff1e86f8b65a0c55bbb9b424",
+    "web/studio.js": "d17bac3eff5e6238cd0e70ed9bee20bef6b4f66dfedb12476a0fbebed59d79dd",
+    "src/studio/editor/seed.rs": "b7f4ee6c7c4a64df59b5c5b6a9394fbdd2375458e0fdd5a40e8a464ba4679a55",
+    "src/studio/editor/precision.rs": "fb08b43b58ff907b02a5aa81a499ad3c6e609dc867243be745b3029eb4a13dbc",
+    "src/materials.rs": "5581f1c9217b95c62819053bfd3c173d4f677558737fd6b64aedc2907740ed63",
+    "web/editor-voice.js": "8c53d29b289b1cc496341ae3bfc5d67eb559abb66a4816e0d8fdde17b2effbb7",
+    "src/studio/editor/assistant.rs": "3270652eec163f4462f7fa242d20d81e2df9b5d47ba648a211252000003b0c0b",
+    "src/studio/editor/render.rs": "a35199167fd257bdcc5c06e88500dd8113e9c6dc43d5e13cee646bd5a8aeb213"
+  }
+}

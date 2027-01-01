@@ -108,6 +108,7 @@ pub struct Pending {
     dir: PathBuf,
     id: Uuid,
     ext: String,
+    poster_seconds: Option<f64>,
 }
 impl Drop for Pending {
     fn drop(&mut self) {
@@ -117,18 +118,20 @@ impl Drop for Pending {
     }
 }
 impl Pending {
-    // Staging names remain unique even when importing the same bundled image.
-    pub(crate) async fn bundled_image(
+    // Staging names remain unique even when importing the same bundled media.
+    pub(crate) async fn bundled(
         cfg: &Config,
         id: Uuid,
         name: String,
         bytes: &[u8],
+        poster_seconds: Option<f64>,
     ) -> Result<Material> {
         if directory(&cfg.data_dir, id).exists() {
             let item = Material::load(&cfg.data_dir, id).await?;
             ensure!(
                 item.name == name
-                    && item.duration_seconds.is_none()
+                    && name.ends_with(&format!(".{}", item.extension))
+                    && item.duration_seconds.is_none() == is_image(&item.extension)
                     && fs::metadata(item.path(&cfg.data_dir)).await?.len() == bytes.len() as u64
                     && fs::read(item.path(&cfg.data_dir)).await? == bytes,
                 "示例素材已被修改，请先检查本机素材库"
@@ -137,6 +140,7 @@ impl Pending {
         }
         let mut pending = Self::create(&cfg.data_dir, &name).await?;
         pending.id = id;
+        pending.poster_seconds = poster_seconds;
         fs::write(pending.path(), bytes).await?;
         pending
             .finish(cfg, name, "frameflow 本机内置素材".into(), None)
@@ -160,7 +164,12 @@ impl Pending {
         let id = Uuid::new_v4();
         let dir = directory(root, id).with_extension("part");
         fs::create_dir(&dir).await?;
-        Ok(Self { dir, id, ext })
+        Ok(Self {
+            dir,
+            id,
+            ext,
+            poster_seconds: None,
+        })
     }
     pub fn path(&self) -> PathBuf {
         self.dir.join(format!("source.{}", self.ext))
@@ -196,9 +205,8 @@ impl Pending {
         let mut command = Command::new(&cfg.ffmpeg_command);
         command.args(["-v", "error", "-nostdin"]).args(options);
         if let Some(d) = duration_seconds {
-            command
-                .arg("-ss")
-                .arg(format!("{:.3}", (d * 0.25).min(0.45)));
+            let at = self.poster_seconds.unwrap_or_else(|| (d * 0.25).min(0.45));
+            command.arg("-ss").arg(format!("{at:.3}"));
         }
         let result = command
             .arg("-i")

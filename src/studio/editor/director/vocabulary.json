@@ -1,0 +1,8 @@
+{
+ "action":{"think":"思考","walk":"走近","run":"奔跑","jump":"起跳","point":"指向","push":"推动","lift":"举起","throw":"抛出","catch":"接住","fall":"跌倒","draw":"绘制","tap":"按下","grow":"生长","sleep":"入睡","pay":"交易","open":"打开","cheer":"庆祝","wave":"挥手","talk":"讲解","hide":"躲避","read":"阅读","shake":"摇头","pull":"拉动","fly":"放飞"},
+ "prop":{"idea":"灯泡","clock":"闹钟","phone":"手机","book":"书","coin":"硬币","ball":"球","box":"箱子","plant":"盆栽","rain":"雨云","umbrella":"雨伞","star":"星星","heart":"心形","rocket":"火箭","chart":"图表","screen":"电脑","cup":"杯子","key":"钥匙","door":"门","paper":"纸飞机","sun":"太阳","moon":"月亮","fire":"篝火","flag":"旗帜","battery":"电池","bag":"背包","apple":"苹果","water":"水滴","letter":"信封","gear":"齿轮","mountain":"山峰","custom":"自绘道具","none":"无道具"},
+ "scene":{"studio":"留白","city":"街道","room":"室内","forest":"树林","night":"夜晚","sea":"海边","desert":"荒野","shop":"店铺","temple":"神庙","rain":"雨天"},
+ "camera":{"still":"固定","push":"推近","pull":"拉远","track":"跟拍","close":"特写","impact":"冲击"},
+ "effect":{"none":"静音","pop":"弹出","step":"脚步","swish":"挥动","hit":"撞击","click":"按键","coin":"硬币","pen":"笔触","drop":"水滴","bell":"提示铃","rain":"细雨","wind":"风声","paper":"翻页","fire":"火苗"},
+ "actor":{"plain":"经典","scarf":"围巾","glasses":"眼镜","cap":"帽子","crown":"王冠","leaf":"月桂"}
+}

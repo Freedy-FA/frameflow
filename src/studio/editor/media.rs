@@ -24,10 +24,60 @@ pub struct Asset {
 #[derive(Clone)]
 pub struct Source {
     pub asset: Asset,
+    /// Original probe precision for timeline-source, outside saved snapshots.
+    pub duration_seconds: Option<f64>,
     pub path: PathBuf,
     pub options: &'static [&'static str],
 }
 pub type Catalog = HashMap<Media, Source>;
+
+/// Sample the *composited* preview, including transitions, titles and overlays.
+/// Frame numbers refer to the resulting cut, not to the original media.
+pub(super) async fn contact_sheet(
+    s: &AppState,
+    file: &std::path::Path,
+    frames: &[u32],
+    columns: usize,
+    outline: &str,
+) -> Result<Vec<u8>> {
+    let select = frames
+        .iter()
+        .map(|f| format!("eq(n\\,{f})"))
+        .collect::<Vec<_>>()
+        .join("+");
+    let rows = frames.len().div_ceil(columns);
+    let filter = format!(
+        "select={select},tile={columns}x{rows}:nb_frames={}{outline}",
+        frames.len()
+    );
+    let output = Command::new(&s.config.ffmpeg_command)
+        .kill_on_drop(true)
+        .args(["-nostdin", "-v", "error", "-threads", "2", "-i"])
+        .arg(file)
+        .args([
+            "-vf",
+            &filter,
+            "-frames:v",
+            "1",
+            "-an",
+            "-threads",
+            "1",
+            "-c:v",
+            "mjpeg",
+            "-q:v",
+            "3",
+            "-f",
+            "image2pipe",
+            "pipe:1",
+        ])
+        .output()
+        .await?;
+    ensure!(
+        output.status.success() && output.stdout.starts_with(&[0xff, 0xd8]),
+        "无法从渲染预览提取指定帧"
+    );
+    Ok(output.stdout)
+}
 
 /// Eight evenly spaced source samples for the visible edit. Seek directly on
 /// long takes so zooming the timeline never decodes an entire half-hour clip.
@@ -136,7 +186,7 @@ pub struct Cache(Arc<Mutex<HashMap<PathBuf, Cached>>>);
 #[derive(Clone)]
 struct Cached {
     stamp: (SystemTime, u64),
-    frames: u32,
+    duration_seconds: f64,
     width: u32,
     height: u32,
     audio: bool,
@@ -177,7 +227,7 @@ impl Cache {
 
             Cached {
                 stamp,
-                frames: frame(duration).max(1),
+                duration_seconds: duration,
                 width: 0,
                 height: 0,
                 audio: true,
@@ -186,7 +236,7 @@ impl Cache {
             let v = analysis::probe_media(&s.config.ffprobe_command, path, true).await?;
             Cached {
                 stamp,
-                frames: frame(v.duration_seconds).max(1),
+                duration_seconds: v.duration_seconds,
                 width: v.width,
                 height: v.height,
                 audio: v.has_audio,
@@ -247,6 +297,7 @@ impl Cache {
                     asset.height = item.height;
                     return Ok(Source {
                         asset,
+                        duration_seconds: None,
                         path,
                         options,
                     });
@@ -256,24 +307,20 @@ impl Cache {
             Media::Music(id) => {
                 let path = root.join("music").join(format!("{id}.m4a"));
                 ensure!(path.is_file(), "找不到导入的音频");
-                let info = self.probe(s, &path, true).await?;
-                asset.has_audio = true;
                 asset.name = "本机音频".to_owned();
-                asset.frames = Some(info.frames);
-                return Ok(Source {
-                    asset,
-                    path,
-                    options: VIDEO_OPTIONS,
-                });
+                (path, VIDEO_OPTIONS)
             }
         };
-        let info = self.probe(s, &path, false).await?;
+        let info = self
+            .probe(s, &path, matches!(media, Media::Music(_)))
+            .await?;
         asset.has_audio = info.audio;
-        asset.frames = Some(info.frames);
+        asset.frames = Some(frame(info.duration_seconds).max(1));
         asset.width = info.width;
         asset.height = info.height;
         Ok(Source {
             asset,
+            duration_seconds: Some(info.duration_seconds),
             path,
             options,
         })

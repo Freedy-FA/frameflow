@@ -56,11 +56,43 @@
     go(2);return true;
   }
   const skills = createSkillLibrary({studio,activate:useSkill,changed:skillChanged,isBusy:()=>locked,
+    openExample:pack=>run("正在载入内置素材…",()=>example(pack)),
     hasPlan:()=>!!d.plan,trySkill:id=>run("正在读取 Skill…",()=>audition(id))});
   const studies = createStudyLibrary({studio,restore:restoreStudy,isBusy:()=>locked,removed:id=>{
     if(d.studyId===id){d.studyId=null;draw();}
   }});
   const limit=24;
+  createTrends({studio,skills:()=>skills.load(),measure:files=>run("正在导入参考片…",async()=>{
+    // Consent here is only for the requested import and local measurements.
+    approved=true;
+    try{
+      if(files.length)await addRefs(files);
+      if(await analyze(true)&&location.hash==="#workspace")await editReferenceSkill(true);
+    }finally{
+      approved=false;
+      const consent=body.querySelector('[data-bind="rights"]');
+      if(consent)consent.checked=false;
+    }
+  }),start:async({origin,topic,notes,skill,links})=>{
+    if(locked)throw Error("工作台还在处理当前任务，请稍后再试。");
+    if((d.plan||d.report||d.references.length||d.links.trim()||d.batch||d.topic||d.notes||d.music)&&
+      !confirm("用这条选题开启新创作？当前分镜会保存到「分镜草稿与版本」，尚未保存的复述、主题和待导入链接会被替换。"))return false;
+    locked=true;
+    body.inert=steps.inert=true;
+    try{
+      if(d.plan)await drafts.protect();
+      d={...initial(),topic,notes,links,trend:origin};
+      approved=uploadRights=false;
+      found={};
+      if(skill){
+        d.report={summary:skill.rules.summary,rules:skill.rules};
+        d.skill=skills.selection(skill);d.skillTiming=skill.timing;
+        d.level=skill.level;d.aspect=skill.aspect;
+      }
+      go(skill?1:0);
+      return true;
+    }finally{locked=false;body.inert=steps.inert=false;}
+  }});
   function replaceDraft(){
     if(d.plan||d.batch||d.report?.recaps?.length&&!d.studyId){
       return confirm("继续将切换创作草稿。分镜可在「分镜草稿与版本」找回，未保存的复述或分组进度会被替换。");
@@ -89,7 +121,7 @@
     if(d.plan){
       try{await drafts.protect();}catch{return false;}
     }
-    if(d.output){d.topic="";d.notes="";d.music=null;d.musicName="";}
+    if(d.output){d.topic="";d.notes="";d.music=null;d.musicName="";d.trend=null;}
     d.batch=null;d.studyId=null;d.studyTitles=[];d.quick=false;d.studyRules=null;
     d.report={summary:item.rules.summary,rules:item.rules};
     d.skill=skills.selection(item);d.skillTiming=item.timing;
@@ -289,7 +321,7 @@
       showToast("拆解完成。展开参考片下的「声音与镜头」查看结果。");
       body.querySelector(".st-ref details")?.setAttribute("open","");
       await refreshTasks();
-      return;
+      return true;
     }
     if(d.plan){
       if(!confirm("新复述会切换创作方向。当前分镜将保存在「分镜草稿与版本」，继续吗？"))return;
@@ -407,6 +439,10 @@
           ${d.skill?btn("export-skill","导出 SKILL.md"):""}</div>
           ${skills.rulesView(rules)}
           ${strict?`<div class="sk-meter"><b>逐镜节奏</b>${rhythmBar(anchor,rules.look)}<small>${esc(anchor.join(" / "))} 秒</small></div>`:""}</div>
+        ${skills.packFor(d.skill)==="stickman"?`<button class="sk-sample" data-st="stickman-example">
+          <img src="/assets/stickman.jpg" alt="红围巾火柴人从犹豫到举起花朵画作">
+          <span>打开《从一个点开始》· 6 段动画入库，含可编辑台词 ↗</span></button>
+          <button class="mini-button publish" data-st="direct">火柴人导演 · 按主题重新创作 ↗</button>`:""}
         <p>${d.skill?"创作时使用已保存的规则，无需重新读取原片。":"可以直接试用，也可以先编辑并保存到本机，供其他主题使用。"}</p>`:
         `<h3>参考片的风格总结</h3><div class="st-report">${observations(d.report)}</div><p>重新执行 AI 复述即可提炼 Skill。</p>`}
       </div>
@@ -451,24 +487,38 @@
   }
 
 
-  async function example(){
-    if((d.plan||d.report||d.links.trim()||d.batch||d.topic||d.notes||d.music)&&
+  function addPack(items){
+    const ids=new Set(items.map(m=>m.id));
+    library=[...items,...library.filter(m=>!ids.has(m.id))];
+  }
+  async function example(pack="coast"){
+    if((d.plan||d.report&&!d.skill||d.references.length||d.links.trim()||d.batch||d.topic||d.notes||d.music)&&
        !confirm("将打开示例。分镜会保存到本机，未保存的复述或分组进度会被替换。继续吗？"))return;
     if(d.plan)await drafts.protect();
     const items=await skills.load();
-    const skill=items.find(s=>!s.updated_at&&s.level==="timing"&&s.timing.length===7);
-    if(!skill)throw Error("找不到内置的节拍快剪 Skill，请刷新页面。");
-    const images=await studio("skills/example",{});
-    const topic="海岬的一天";
-    const plan={title:topic,description:"",tags:[],scenes:images.map((m,i)=>({
-      material_id:m.id,visual:m.name,keyword:"",line:"",start:0,seconds:skill.timing[i]
-    }))};
-    library=[...images,...library.filter(m=>!images.some(v=>m.id===v.id))];
-    d={...initial(),plan,topic,quick:true,subtitles:false,level:skill.level,aspect:skill.aspect,
+    const {skill:key,items:media,plan}=await installSkillMaterials(pack);
+    const skill=items.find(s=>s.id===key.id&&s.revision===key.revision&&s.material_pack===pack);
+    if(!skill)throw Error("找不到配套的内置 Skill，请刷新页面。");
+    addPack(media);
+    d={...initial(),plan,topic:plan.title,quick:true,subtitles:plan.scenes.some(s=>s.line),level:skill.level,aspect:skill.aspect,
       report:{summary:skill.rules.summary,rules:skill.rules},skill:skills.selection(skill),skillTiming:skill.timing};
     found={};approved=uploadRights=false;
     go(2);
-    await audition(null,true);
+    if(pack==="coast")await audition(null,true);
+  }
+
+  async function fillStickman(){
+    const {items,skill}=await installSkillMaterials("stickman");
+    if(d.skill?.id!==skill.id||d.skill.revision!==skill.revision)throw Error("Skill 已更新，请重新选择。");
+    addPack(items);
+    let count=0;
+    for(const [i,s] of d.plan.scenes.entries()){
+      if(s.material_id||!items[i]||items[i].duration_seconds+.0005<s.seconds)continue;
+      Object.assign(s,{material_id:items[i].id,start:0});
+      count++;
+    }
+    draw();
+    showToast(`已按镜号填入 ${count} 段动画，原选材与台词已保留。`);
   }
 
   async function audition(preferred=null,autoPreview=false){
@@ -504,7 +554,7 @@
     const m=itemById(s.material_id);
     const hits=found[i]||[];
     return `<section class="st-slide" data-index="${i}">
-      <div>${m?(m.duration_seconds?`<video src="/api/materials/${m.id}/preview" preload="metadata" controls muted playsinline poster="/api/materials/${m.id}/thumb"></video>`:`<img src="/api/materials/${m.id}/thumb" alt="镜头 ${i+1}">`):`<div class="st-placeholder">${String(i+1).padStart(2,"0")}</div>`}
+      <div>${m?(m.duration_seconds?`<video class="${m.height>m.width&&skills.packFor(d.skill)==="stickman"?"st-animation":""}" aria-label="预览镜头 ${i+1}" src="/api/materials/${m.id}/preview" preload="metadata" controls muted playsinline poster="/api/materials/${m.id}/thumb"></video>`:`<img src="/api/materials/${m.id}/thumb" alt="镜头 ${i+1}">`):`<div class="st-placeholder">${String(i+1).padStart(2,"0")}</div>`}
         <label class="st-upload">换素材<input type="file" data-upload="material" accept=".jpg,.png,.jpeg,.mp4,.webm,.mov,.mkv,.m4v,.avi,.ogg,.ogv"></label>
         ${m?`<small>${esc(m.credit||"本机素材")} ${m.source_url&&m.source_url.startsWith("https://")?`<a href="${esc(m.source_url)}" target="_blank" rel="noreferrer">来源 ↗</a>`:""}</small>`:""}</div>
       <div><label>镜头 ${i+1} · 画面提示<textarea data-scene="visual" rows="3">${esc(s.visual)}</textarea></label>
@@ -540,6 +590,8 @@
         <select class="st-narrow" data-bind="source" aria-label="自动获取方式">${sources.map(([k,n])=>option(k,n,d.source)).join("")}</select>
         <label class="st-upload">${d.quick?"选素材排片":"批量入库"}<input type="file" data-upload="batch" multiple accept=".jpg,.png,.jpeg,.mp4,.webm,.mov,.mkv,.m4v,.avi"></label>
         ${btn("fill","自动补齐素材")}</div>
+        ${skills.packFor(d.skill)==="stickman"&&d.plan.scenes.some(s=>!s.material_id)?
+          `<div class="st-row"><small>内置的 6 段动画只补时长足够的对应空镜，保留台词和已选素材。</small>${btn("stickman-fill","按镜号补入火柴人动画")}</div>`:""}
         ${d.quick?`<p class="sk-quick">本机排片仅套用时长和调色。先勾选授权，再选一段长视频连续切分，或按文件顺序填入多份素材。保留已选镜头，素材原声默认静音。</p>`:""}
         <small>自动补齐只处理空镜头。在线检索会导入时长足够的首个候选，使用前请核对来源与许可。AI 生成按所配服务计费。</small>
         ${check("uploadRights","我有权导入所选素材，同意按所选方式检索或生成。",uploadRights)}</div>
@@ -617,7 +669,7 @@
     say("正在创建独立的成片任务…");
     let task;
     try{
-      task=await studio("produce",{production:{...brief(),level:d.quick&&!d.skill&&!d.references.length?"episode":d.remix||d.level,local_only:d.quick,plan:d.plan,subtitles:d.subtitles,voice:d.voice,music:d.music},rights_confirmed:true,...dest});
+      task=await studio("produce",{production:{...brief(),trend:d.trend,level:d.quick&&!d.skill&&!d.references.length?"episode":d.remix||d.level,local_only:d.quick,plan:d.plan,subtitles:d.subtitles,voice:d.voice,music:d.music},rights_confirmed:true,...dest});
     }catch(e){draw();throw e;}
     d.output=task.id;d.step=3;tasks.unshift(task);save();draw(true);await refreshTasks();
   }
@@ -642,7 +694,7 @@
     const max=d.output?3:d.plan?2:d.report?1:0;
     d.step=Math.max(0,Math.min(d.step,max));
     steps.innerHTML=["创作起点",d.report?.recaps?.length?"复述与 Skill":"风格与主题","分镜与素材","成片与分发"].map((name,i)=>`<button data-step="${i}" ${i===d.step?'aria-current="step"':""} ${i>max?"disabled":""}><b>${i<d.step?"✓":"0"+(i+1)}</b>${name}</button>`).join("");
-    body.innerHTML=[ingest,style,panel,()=>result(taskById(d.output))][d.step]();
+    body.innerHTML=trendCredit(d.trend,true)+[ingest,style,panel,()=>result(taskById(d.output))][d.step]();
     if(d.step===3&&busyStage(taskById(d.output)?.stage)){
       const poll=async()=>{
         try{
@@ -742,6 +794,9 @@
       case "library":return skills.open();
       case "audition":return run("正在读取 Skill…",audition);
       case "example":return run("正在载入示例插画…",example);
+      case "stickman-example":return run("正在载入火柴人分镜…",()=>example("stickman"));
+      case "direct":return window.openDirector(d.topic);
+      case "stickman-fill":return run("正在载入火柴人动画…",fillStickman);
       case "undo-skill":return undoAudition();
       case "studies":return studies.open();
       case "save-study":return run("正在保存复述…",saveStudy);
@@ -791,6 +846,7 @@
     <span>${t.production.level==="episode"?"本机续作":t.production.skill?`Skill · ${esc(t.production.report.rules?.name)} v${t.production.skill.revision}`:`${t.production.references.length} 条参考片`} · ${t.production.voice?"已选配音":"无配音"} · ${t.production.subtitles?"已选字幕":"无字幕"}</span></div>
     </div>
     <details class="shot-details"><summary>创作方案与素材来源</summary>
+    ${trendCredit(t.production.trend)}
     ${t.production.report.rules?skills.rulesView(t.production.report.rules):`<p>${esc(t.production.report.summary)}</p>`}<ol>${t.production.plan.scenes.map((s,i)=>`<li>${s.seconds} 秒 · ${esc(s.visual)}<br>${esc(s.line)} · ${esc(t.montage?.clips[i]?.name)} ${creditLine(t.montage?.clips[i]||{})}</li>`).join("")}</ol></details>`;
   Promise.allSettled([studio("settings").then(markSettings),loadData(),skills.load()]).then(results=>{
     draw();

@@ -71,6 +71,7 @@ def check_ui(browser, url, refs, tmp, output):
     try:
         page.goto(url)
         at(".sk-pick").first.wait_for()
+        initial_count = at("#skill-count").text_content()
         links = page.evaluate("""() => referenceLinks('https://www.douyin.com/?modal_id=1234567890123456789，'
             + 'https://www.douyin.com/video/1234567890123456789 '
             + 'https://www.iesdouyin.com/share/video/1234567890123456789/')""")
@@ -181,7 +182,7 @@ def check_ui(browser, url, refs, tmp, output):
         click("library")
         page.once("dialog", lambda dialog: dialog.accept())
         at("[data-sk=delete]").first.click()
-        page.wait_for_function("document.querySelector('#skill-count').textContent === '3'")
+        page.wait_for_function("n=>document.querySelector('#skill-count').textContent === n", arg=initial_count)
         page.evaluate("localStorage.clear()")
         page.reload()
         at(".sk-pick").first.wait_for()

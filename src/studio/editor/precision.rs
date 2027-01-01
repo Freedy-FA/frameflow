@@ -135,6 +135,130 @@ impl Clip {
         }
         Ok(())
     }
+    pub(super) fn camera_path(&self) -> Result<Vec<Keyframe>> {
+        let end = self.motion.context("来源片段没有运镜，请先添加关键帧")?;
+        ensure!(
+            self.frames > 1 && (!self.keys.is_empty() || self.camera() != end),
+            "来源片段没有可复用的运镜"
+        );
+        let mut path = vec![Keyframe {
+            at: 0,
+            camera: self.camera(),
+        }];
+        path.extend_from_slice(&self.keys);
+        path.push(Keyframe {
+            at: self.frames - 1,
+            camera: end,
+        });
+        Ok(path)
+    }
+
+    /// Sample a smoothstep into ordinary editable knots. Every renderer can
+    /// continue using linear interpolation, including after splits and trims.
+    pub(super) fn smooth_zoom(&self, peak: u32, back: bool) -> Result<Vec<Keyframe>> {
+        ensure!(
+            peak > self.zoom && peak <= 300,
+            "推近缩放需高于当前取景且不超过 300%"
+        );
+        let last = self.frames - 1;
+        let turn = if back { last / 2 } else { last };
+        ensure!(turn >= 4, "片段过短，平滑推近至少 5 帧，推近回落至少 9 帧");
+        let steps = turn.min(8);
+        let mut path = Vec::new();
+        for i in 0..=steps {
+            let at = (turn * i + steps / 2) / steps;
+            let t = f64::from(at) / f64::from(turn);
+            let zoom =
+                self.zoom + (f64::from(peak - self.zoom) * t * t * (3. - 2. * t)).round() as u32;
+            path.push(Keyframe {
+                at,
+                camera: Camera {
+                    zoom,
+                    ..self.camera()
+                },
+            });
+        }
+        if back {
+            for i in (0..steps as usize).rev() {
+                let k = path[i];
+                let at = last - (k.at * (last - turn) + turn / 2) / turn;
+                path.push(Keyframe {
+                    at,
+                    camera: k.camera,
+                });
+            }
+        }
+        Ok(path)
+    }
+
+    /// Clipboard times are offsets from the first copied knot. Normal paste
+    /// preserves both endpoints. Fit maps the selection to a stationary shot.
+    pub(super) fn paste_keys(&mut self, at: u32, keys: &[Keyframe], fit: bool) -> Result<()> {
+        ensure!(
+            keys.first().is_some_and(|key| key.at == 0)
+                && keys.windows(2).all(|pair| pair[0].at < pair[1].at),
+            "粘贴的关键帧偏移须从 0 开始，严格递增"
+        );
+        ensure!(
+            keys.iter().all(|k| k.camera.valid() && k.at < LIMIT),
+            "关键帧取景或时间超出范围"
+        );
+        if fit {
+            ensure!(
+                at == 0 && self.frames >= 2 && (2..=26).contains(&keys.len()),
+                "整段适配须从第 0 帧开始，至少 2 帧，选择 2–26 个点"
+            );
+            ensure!(
+                self.motion.is_none() && self.keys.is_empty(),
+                "当前片段已有运镜，整组未粘贴"
+            );
+            let first = keys[0].camera;
+            ensure!(
+                self.camera() == first
+                    || self.camera()
+                        == (Camera {
+                            zoom: 100,
+                            x: 50,
+                            y: 50
+                        }),
+                "当前片段已有自定义取景，整组未粘贴"
+            );
+            let last = keys[keys.len() - 1];
+            let middle = &keys[1..keys.len() - 1];
+            let mut scaled = middle.to_vec();
+            scale_keys(&mut scaled, last.at + 1, self.frames)?;
+            self.zoom = first.zoom;
+            self.x = first.x;
+            self.y = first.y;
+            self.keys = scaled;
+            self.motion = Some(last.camera);
+            return Ok(());
+        }
+        ensure!(
+            self.keys.len() + keys.len() <= 24,
+            "每段最多 24 个中间关键帧"
+        );
+        let mut merged = self.keys.clone();
+        for key in keys {
+            let dest = at.checked_add(key.at).context("关键帧偏移过大")?;
+            ensure!(
+                (1..self.frames - 1).contains(&dest),
+                "粘贴位置须在首尾帧之间，请移动播放头或减少选点"
+            );
+            ensure!(
+                !self.keys.iter().any(|k| k.at == dest),
+                "片内第 {dest} 帧已有关键帧，整组未粘贴"
+            );
+            merged.push(Keyframe {
+                at: dest,
+                camera: key.camera,
+            });
+        }
+        merged.sort_by_key(|key| key.at);
+        self.keys = merged;
+        self.motion = Some(self.motion.unwrap_or_else(|| self.camera()));
+        Ok(())
+    }
     pub(super) fn camera_at(&self, at: u32) -> Camera {
         let Some(end) = self.motion else {
             return self.camera();
@@ -170,23 +294,28 @@ impl Clip {
         }
         // Framing follows the duration. Markers follow source time so that
         // changing just the out point cannot move notes on retained footage.
-        for k in &mut self.keys {
-            k.at = ((k.at as u64 * (self.frames - 1) as u64 + ((old - 1) / 2) as u64)
-                / (old - 1) as u64) as u32;
-        }
+        scale_keys(&mut self.keys, old, self.frames)?;
         if let Some(prior_speed) = speed {
             for m in &mut self.markers {
                 m.at = (m.at * prior_speed + self.speed / 2) / self.speed;
             }
         }
         self.markers.retain(|m| m.at < self.frames);
-        ensure!(
-            self.keys.iter().all(|k| k.at > 0 && k.at < self.frames - 1)
-                && self.keys.windows(2).all(|k| k[0].at < k[1].at),
-            "时长过短，关键帧将重叠，请先移除相邻关键帧"
-        );
         Ok(())
     }
+}
+
+fn scale_keys(keys: &mut [Keyframe], old: u32, frames: u32) -> Result<()> {
+    for k in keys.iter_mut() {
+        k.at = ((k.at as u64 * (frames - 1) as u64 + ((old - 1) / 2) as u64) / (old - 1) as u64)
+            as u32;
+    }
+    ensure!(
+        keys.iter().all(|k| k.at > 0 && k.at < frames - 1)
+            && keys.windows(2).all(|k| k[0].at < k[1].at),
+        "时长过短，关键帧将重叠，请先移除相邻关键帧"
+    );
+    Ok(())
 }
 
 impl Layer {

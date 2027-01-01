@@ -66,6 +66,7 @@ impl Trace {
             | Op::Canvas { .. }
             | Op::Mark { .. }
             | Op::Keyframe { .. }
+            | Op::PasteKeys { .. }
             | Op::Glossary { .. }
             | Op::Copywriting { .. } => return Some(self),
             _ => {}

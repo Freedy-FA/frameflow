@@ -13,7 +13,7 @@ function createEpisodeTools({studio,request,stop,activate,url,aspect,styles,look
   const media=m=>m.task?"task/"+m.task:"material/"+m.material;
   const parse=v=>{const [kind,id]=v.split("/");return {[kind]:id};};
   const sec=n=>seconds(n)+" 秒";
-  async function open({id=null,version=null,speech=false,task=null}={}){
+  async function open({id=null,version=null,speech=false,task=null,title=""}={}){
     stop();
     if(document.querySelector("#new-episode"))return;
     const box=document.createElement("dialog");
@@ -86,6 +86,7 @@ function createEpisodeTools({studio,request,stop,activate,url,aspect,styles,look
       let outline=null,source=null,payload=null,serial=0,starts=Array.isArray(saved)?saved:[];
       const uploads=new WeakMap();
       const form=$("#ep-form"),submit=$("#ep-submit"),result=$("#ep-summary");
+      $("#ep-title").value=Array.from(title).slice(0,120).join("");
       const initialInfo=$("#ep-info").textContent;
       const file=id=>$(id).files[0];
       const invalidate=()=>{
