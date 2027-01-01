@@ -1,6 +1,7 @@
 # frameflow
 
 [![构建与测试](https://github.com/Freedy-FA/frameflow/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Freedy-FA/frameflow/actions/workflows/ci.yml)
+[![M8ven Score](https://m8ven.ai/badge/mcp/freedy-fa-video-workbench-zyudwy?v=114d9789a243543b747cf3003cd121a1)](https://m8ven.ai/mcp/freedy-fa-video-workbench-zyudwy?s=readme)
 [下载发行版](https://github.com/Freedy-FA/frameflow/releases/latest) · [从源码运行](#从源码运行) · [剪口播](#把一段口播剪到-30-秒) · [做下一期](docs/EPISODES.md) · [CLI 与 MCP](docs/DEVELOPMENT.md) · [MIT 许可](LICENSE)
 
 frameflow 是 Freedy-FA 用 Rust 独立开发的本地视频工作台。你可以在浏览器里按文字稿剪口播，把上期的节奏用到新素材上，再将同一版导出为竖屏、方形和横屏视频。**本机剪辑、试剪对比和导出都可以离线完成，无需模型密钥。**
