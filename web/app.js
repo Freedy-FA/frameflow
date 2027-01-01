@@ -146,7 +146,6 @@ function taskCard(task) {
       </div>
       <div class="platform-list">${platforms.map(([code, name]) => `<label class="platform-chip"><input type="checkbox" value="${code}" ${m?.platforms.includes(code) ? "checked" : ""}>${name}</label>`).join("")}</div>
       <div class="statement-row"><label for="statement-${id}">创作声明</label><select id="statement-${id}" class="creative-statement">${statements.map(([code,name]) => `<option value="${code}" ${m?.creative_statement === code ? "selected" : ""}>${name}</option>`).join("")}</select></div>
-      <label class="check-row compact"><input class="publish-rights" type="checkbox"><span>我有权在所选平台发布该视频和封面。</span></label>
       <div class="task-actions"><button type="button" class="mini-button publish" data-action="package">保存并生成本地素材包</button>
         <span class="subtle">${task.rendered_path ? "渲染成片" : task.edit ? "剪辑成片" : task.production?.local_only ? "本机排片" : task.production ? "AI 成片" : task.montage ? "静音粗剪" : "原视频"} · 当前文案 · ${task.covers.length} 张封面 · 仅本机打包</span>
       </div>
@@ -163,7 +162,7 @@ function selections(card) {
   return [...card.querySelectorAll(".platform-list input:checked")].map(input => input.value);
 }
 
-function updateCard(task, { resetDraft = false, resetRights = false } = {}) {
+function updateCard(task, { resetDraft = false, resetPackage = false } = {}) {
   const old = taskList.querySelector(`[data-task="${CSS.escape(task.id)}"]`);
   const previous = tasksById.get(task.id);
   if (old && !resetDraft && previous?.updated_at === task.updated_at) return old;
@@ -176,11 +175,10 @@ function updateCard(task, { resetDraft = false, resetRights = false } = {}) {
       card.dataset.dirty = "true";
       card.querySelector(".draft-note").textContent = "有未保存的文案";
     }
-    if (!resetRights) {
+    if (!resetPackage) {
       const selected = selections(old);
       card.querySelectorAll(".platform-list input").forEach(input => { input.checked = selected.includes(input.value); });
       card.querySelector(".creative-statement").value = old.querySelector(".creative-statement").value;
-      card.querySelector(".publish-rights").checked = old.querySelector(".publish-rights").checked;
     }
     for (const selector of [".threshold", ".minimum", ".aspect-select"]) {
       card.querySelector(selector).value = old.querySelector(selector).value;
@@ -224,7 +222,7 @@ async function refreshTasks() {
       old.querySelector(".draft-note").textContent = "其他窗口已修改文案。请先复制草稿，再重新加载页面核对。";
       continue;
     }
-    const card = updateCard(task, {resetRights: previous?.publish_manifest?.created_at !== task.publish_manifest?.created_at && !!task.publish_manifest});
+    const card = updateCard(task, {resetPackage: previous?.publish_manifest?.created_at !== task.publish_manifest?.created_at && !!task.publish_manifest});
     if (!editing && taskList.children[index] !== card) taskList.insertBefore(card, taskList.children[index] || null);
   }
   [...taskList.children].forEach((card,i) => { card.querySelector(".task-index").textContent = String(i+1).padStart(2,"0"); });
@@ -272,7 +270,6 @@ document.querySelector("#import-form").addEventListener("submit", async (event) 
   button.textContent = "正在导入…";
   const form = new FormData();
   form.append("file", file);
-  form.append("rights_confirmed", String(document.querySelector("#import-rights").checked));
   form.append("title", document.querySelector("#import-title").value);
   form.append("description", document.querySelector("#import-description").value);
   form.append("tags", document.querySelector("#import-tags").value);
@@ -365,16 +362,15 @@ async function runTaskAction(card, action) {
     } else if (action === "package") {
       const selected = selections(card);
       if (!selected.length) throw new Error("请选择发布平台。");
-      if (!card.querySelector(".publish-rights").checked) throw new Error("请确认发布授权。");
       const creative_statement = card.querySelector(".creative-statement").value;
       const missing = coverSlots.filter(([ratio]) => !task.covers.some(c => c.ratio === ratio)).map(([, label]) => label);
       if (missing.length && !confirm(`缺少${missing.join("、")}封面。仍要生成本地素材包吗？`)) return;
-      result = await post("publish", {platforms: selected, rights_confirmed: true, creative_statement, metadata: meta, expected_updated_at});
+      result = await post("publish", {platforms: selected, creative_statement, metadata: meta, expected_updated_at});
       if (!result.publish_manifest || result.stage !== "packaged") throw new Error(result.last_error || "未生成素材包。");
       message = "已生成本地素材包，尚未上传到平台。";
     } else return;
     refreshNumber++;
-    const updated = updateCard(result, {resetDraft: ["metadata", "package"].includes(action), resetRights: action === "package"});
+    const updated = updateCard(result, {resetDraft: ["metadata", "package"].includes(action), resetPackage: action === "package"});
     if (action === "package") updated.querySelector(".package-result").scrollIntoView({block:"nearest"});
     showToast(message);
   } catch (error) { showToast(error.message, true); }

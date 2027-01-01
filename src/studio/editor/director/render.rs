@@ -56,7 +56,7 @@ fn size(board: &Board, preview: bool) -> (u32, u32) {
     }
 }
 
-pub(super) async fn reusable(s: &AppState, b: &Board, i: usize) -> Result<bool> {
+async fn reusable(s: &AppState, b: &Board, i: usize) -> Result<bool> {
     let Some(t) = &b.shots[i].take else {
         return Ok(false);
     };
@@ -77,13 +77,7 @@ pub(super) async fn reusable(s: &AppState, b: &Board, i: usize) -> Result<bool> 
 impl Studio {
     /// Stitch the actual encoded opening, including the final partial shot.
     /// Trim codec padding per input before joining the audio on integer frames.
-    pub async fn sample(
-        &mut self,
-        s: &AppState,
-        b: &Board,
-        indices: &[usize],
-        consent: bool,
-    ) -> Result<Output> {
+    pub async fn sample(&mut self, s: &AppState, b: &Board, indices: &[usize]) -> Result<Output> {
         let work = tempfile::tempdir()?;
         let mut cmd = Command::new(&s.config.ffmpeg_command);
         cmd.current_dir(work.path())
@@ -95,7 +89,7 @@ impl Studio {
             if total >= 600 {
                 break;
             }
-            let Output::Sample(data, frames) = self.create(s, b, &[i], true, consent).await? else {
+            let Output::Sample(data, frames) = self.create(s, b, &[i], true).await? else {
                 unreachable!()
             };
             let name = format!("scene-{k}.mp4");
@@ -176,7 +170,6 @@ impl Studio {
         b: &Board,
         indices: &[usize],
         preview: bool,
-        consent: bool,
     ) -> Result<Output> {
         let mut takes = Vec::new();
         for &i in indices {
@@ -189,7 +182,7 @@ impl Studio {
             }
             let work = tempfile::tempdir()?;
             let x = &b.shots[i];
-            let track = sound::mix(s, b, x, work.path(), consent)
+            let track = sound::mix(s, b, x, work.path())
                 .await
                 .with_context(|| format!("第 {} 镜配音失败", i + 1))?;
             let mut t = Take {

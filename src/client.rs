@@ -641,9 +641,6 @@ impl FrameflowClient {
     }
 
     pub async fn dispatch(&self, id: uuid::Uuid, request: Value) -> Result<Value> {
-        if request["rights_confirmed"] != true || request["confirm_publish"] != true {
-            bail!("rights_confirmed and confirm_publish must both be true to upload this video");
-        }
         let ids = request["accounts"]
             .as_array()
             .context("expected account IDs")?;
@@ -697,8 +694,7 @@ impl FrameflowClient {
             &format!("/api/studio/{id}/dispatch"),
             json!({
                 "expected_updated_at":request["expected_updated_at"], "targets":targets,
-                "mode":request["mode"], "creative_statement":request["creative_statement"],
-                "rights_confirmed":true, "confirm_publish":true
+                "mode":request["mode"], "creative_statement":request["creative_statement"]
             }),
         )
         .await
@@ -1041,7 +1037,7 @@ impl FrameflowClient {
         aspect: Option<&str>,
         request_id: Option<Uuid>,
     ) -> Result<Value> {
-        let mut body = json!({"revision":revision,"rights_confirmed":true,"aspect":aspect});
+        let mut body = json!({"revision":revision,"aspect":aspect});
         if let Some(key) = request_id {
             body["request_id"] = json!(key);
         }
@@ -1077,17 +1073,13 @@ impl FrameflowClient {
     pub async fn study_videos(
         &self,
         references: &[String],
-        consent: bool,
         transcribe: bool,
         listen: bool,
     ) -> Result<Value> {
-        if !consent {
-            bail!("model_consent must be true to send reference samples to the configured model");
-        }
         self.studio_post(
             "/api/studio/style",
             json!({ "references": references,
-            "consent": true, "transcribe": transcribe, "listen": listen }),
+            "transcribe": transcribe, "listen": listen }),
         )
         .await
     }
@@ -1108,16 +1100,7 @@ impl FrameflowClient {
         .await
     }
 
-    pub async fn plan_with_skill(
-        &self,
-        id: &str,
-        topic: &str,
-        notes: &str,
-        consent: bool,
-    ) -> Result<Value> {
-        if !consent {
-            bail!("model_consent must be true to send the skill and topic to the configured model");
-        }
+    pub async fn plan_with_skill(&self, id: &str, topic: &str, notes: &str) -> Result<Value> {
         let entries = self.video_skills().await?;
         let entry = entries
             .as_array()
@@ -1147,9 +1130,7 @@ impl FrameflowClient {
         let part = multipart::Part::file(file)
             .await
             .with_context(|| format!("open media file {}", file.display()))?;
-        Ok(multipart::Form::new()
-            .text("rights_confirmed", "true")
-            .part("file", part))
+        Ok(multipart::Form::new().part("file", part))
     }
 
     pub async fn import_material(&self, file: &Path, credit: Option<&str>) -> Result<Value> {

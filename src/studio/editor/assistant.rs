@@ -20,8 +20,8 @@ pub struct Request {
     pub playhead: u32,
     #[serde(default)]
     pub model: bool,
-    #[serde(default)]
-    pub consent: bool,
+    #[serde(default, rename = "consent")]
+    _legacy_consent: Option<bool>,
     #[serde(default)]
     pub dialogue: bool,
     #[serde(default)]
@@ -105,7 +105,6 @@ pub async fn propose(
         return super::accents::propose(s, t, catalog, r.accents).await;
     }
     if r.model {
-        ensure!(r.consent, "请确认向所配模型发送本次要求、时间线参数及字幕");
         let ai = Ai::new(config(s).await?)?;
         let clips = t
             .clips

@@ -81,7 +81,6 @@ def exercise(browser, client, root, url, output):
 
     try:
         page.goto(url)
-        at("[data-bind=rights]").check()
         at("[data-upload=refs]").set_input_files([root/"a.mp4", root/"b.mp4"])
         at(".st-ref").nth(1).wait_for()
         click("local")
@@ -118,7 +117,6 @@ def exercise(browser, client, root, url, output):
         at("[data-apply]:enabled").wait_for()
         assert at("[data-render]").is_disabled()
         at("#st-audition [data-dismiss]").first.click()
-        at("[data-bind=uploadRights]").check()
         at("[data-upload=batch]").set_input_files(root/"source.mp4")
         at("[data-scene=start]").nth(2).wait_for()
         assert values("start") == [0, .5, 1.5]
@@ -167,7 +165,6 @@ def exercise(browser, client, root, url, output):
         at("[data-apply]:enabled").click()
         assert at("[data-scene=line]").first.input_value() == "开场"
         assert at("[data-bind=title]").input_value() == "彩色与黑白"
-        at("#st-final-rights").check()
         click("produce")
         at(".st-finish video").wait_for(timeout=45000)
         task = next(t for t in client.get(url+"/api/tasks").json() if t.get("production"))
@@ -176,8 +173,8 @@ def exercise(browser, client, root, url, output):
         assert prod["references"] == [] and prod["report"]["rules"]["look"] == "mono"
         inspect(root/task["file_path"], 72, (1080, 1080), True)
         prod["plan"]["scenes"][0]["seconds"] = .8
-        r = client.post(url+"/api/studio/produce", json=dict(production=prod, rights_confirmed=True,
-                                                            targets=[], confirm_publish=False))
+        r = client.post(url+"/api/studio/produce", json=dict(production=prod,
+                                                            targets=[]))
         assert r.status_code == 400 and "逐镜模式" in r.json()["error"], r.text
         assert not list((root/"剪辑 测试"/"renders").glob("audition-*"))
         assert not errors, errors

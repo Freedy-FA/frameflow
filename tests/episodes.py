@@ -109,11 +109,10 @@ def run(root, c, base):
     assert result["timeline"]["clips"][3]["mix"] == t["clips"][3]["mix"]
     assert post(c, url, revision=2, history="undo")["timeline"] == t
     post(c, url, revision=3, history="redo")
-    post(c, url+"/export", 400, revision=4, aspect="unknown", rights_confirmed=True)
-    post(c, url+"/export", 400, revision=4, aspect="vertical", rights_confirmed=False)
-    post(c, url+"/export", 409, revision=3, aspect="vertical", rights_confirmed=True)
-    exported = post(c, url+"/export", revision=4, rights_confirmed=True)
-    alternate = post(c, url+"/export", revision=4, rights_confirmed=True, aspect="vertical")
+    post(c, url+"/export", 400, revision=4, aspect="unknown")
+    post(c, url+"/export", 409, revision=3, aspect="vertical")
+    exported = post(c, url+"/export", revision=4)
+    alternate = post(c, url+"/export", revision=4, aspect="vertical")
     assert "source_aspect" not in exported["edit"] and alternate["edit"]["source_aspect"]=="square"
     assert alternate["edit"]["timeline"] == dict(result["timeline"],aspect="vertical")
     assert c.get(url).json()["revision"]==4 and c.get(url).json()["timeline"]==result["timeline"]
@@ -162,7 +161,7 @@ def run(root, c, base):
     assert amplitude(samples, .1, 390) < 30 and amplitude(samples, .7, 390) > 400
     assert amplitude(samples, 1.7, 390) < 30 and amplitude(samples, 2.8, 390) > 400
     assert color_at(dest, 2.8, 300, 400)[0] > 200
-    m = post(c, task_url+"/publish", platforms=["douyin"], rights_confirmed=True,
+    m = post(c, task_url+"/publish", platforms=["douyin"],
              expected_updated_at=task["updated_at"])["publish_manifest"]
     assert set(m["edit_files"]) == {"project.json","shots.tsv","markers.tsv","audio.tsv","review.txt","subtitles.srt"}
     files = {name: c.get(task_url+"/package/"+name) for name in m["edit_files"]}
@@ -230,7 +229,7 @@ def run(root, c, base):
     assert len(full["timeline"]["clips"])==1
     post(c,episodes,400,video=video,title="缺少字幕",pacing="sentences")
     with open(root/"source.mp4","rb") as f:
-        take={"material":c.post(base+"/api/materials",files={"file":f},data={"rights_confirmed":"true"}).json()["id"]}
+        take={"material":c.post(base+"/api/materials",files={"file":f}).json()["id"]}
     for original_audio in [False, True]:
         new = post(c,prefix+"timelines",kind="storyboard",aspect="square",subtitles=True,
                    original_audio=original_audio,plan=dict(title="素材原声",scenes=[

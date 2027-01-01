@@ -23,7 +23,6 @@ impl FrameflowClient {
         saved_revision: Option<u64>,
         dry_run: bool,
         output: Option<&Path>,
-        rights_confirmed: bool,
     ) -> Result<Value> {
         let path = format!("/api/studio/timelines/{id}/pack");
         let mut args = json!({"revision":revision, "dry_run":dry_run});
@@ -43,17 +42,12 @@ impl FrameflowClient {
         }
         let output = std::path::absolute(output.context("choose a new .zip output")?)?;
         ensure!(
-            rights_confirmed,
-            "confirm permission to include complete source media"
-        );
-        ensure!(
             output
                 .extension()
                 .is_some_and(|s| s.eq_ignore_ascii_case("zip"))
                 && !output.try_exists()?,
             "choose a new .zip project output"
         );
-        args["rights_confirmed"] = json!(true);
         let response = self
             .http
             .post(self.url(&path))
@@ -72,16 +66,7 @@ impl FrameflowClient {
         )
     }
 
-    pub async fn relink_timeline(
-        &self,
-        path: &Path,
-        dry_run: bool,
-        rights_confirmed: bool,
-    ) -> Result<Value> {
-        ensure!(
-            dry_run || rights_confirmed,
-            "confirm permission to import and edit complete source media"
-        );
+    pub async fn relink_timeline(&self, path: &Path, dry_run: bool) -> Result<Value> {
         ensure!(
             path.extension()
                 .is_some_and(|s| s.eq_ignore_ascii_case("zip")),
@@ -102,7 +87,7 @@ impl FrameflowClient {
         }
         let response = self
             .http
-            .post(self.url("/api/studio/edits/relink?rights_confirmed=true&summary=true"))
+            .post(self.url("/api/studio/edits/relink?summary=true"))
             .header("X-Frameflow", "studio")
             .header("Content-Type", "application/zip")
             .header("Content-Length", meta.len())

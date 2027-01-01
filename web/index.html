@@ -89,7 +89,6 @@
                 <div><label class="field-label" for="import-tags">话题 <small>逗号或 # 分隔</small></label><input id="import-tags" type="text" placeholder="#大学生活 #校园" /></div>
                 <div class="full-field"><label class="field-label" for="import-description">发布简介 <small>可选</small></label><textarea id="import-description" rows="2" placeholder="添加发布时使用的简介…"></textarea></div>
               </div>
-              <label class="check-row"><input id="import-rights" type="checkbox" required /><span>我拥有该素材或已获授权，可对它进行分析、编辑和发布。</span></label>
               <button class="button button-green full-button" type="submit">导入并创建工作任务 <span>→</span></button>
             </form>
           </article>
@@ -100,7 +99,7 @@
             <div><div class="eyebrow">RECENT ACTIVITY</div><h2>任务队列 <span id="task-total">0</span></h2></div>
             <div class="task-tools"><span class="sync-label"><i></i>自动同步</span><button class="text-button" id="refresh-tasks">刷新列表 ↻</button></div>
           </div>
-          <div id="tasks-list" class="tasks-list"><div class="empty-state"><span class="empty-icon">◌</span><h3>这里还没有任务</h3><p>导入一段你有权使用的视频，开始本地处理。</p></div></div>
+          <div id="tasks-list" class="tasks-list"><div class="empty-state"><span class="empty-icon">◌</span><h3>这里还没有任务</h3><p>导入一段视频，开始本地处理。</p></div></div>
         </section>
 
         <footer class="footer"><span>frameflow <b>本地视频工作台</b></span><span>素材保存在本机 · 发布或分享前请自行核对来源和平台要求</span></footer>
@@ -160,7 +159,7 @@
           <div id="material-guide" class="subtle"></div>
           <div id="material-results"></div>
           <div id="material-upload" hidden>
-            <label for="material-credit">来源或授权备注（可选，本批共用）</label>
+            <label for="material-credit">来源备注（可选，本批共用）</label>
             <input id="material-credit" maxlength="500" placeholder="如 自摄 · 青岛，或作者、来源页、许可名称">
             <label class="drop-zone" for="material-files">
               <input type="file" id="material-files" multiple accept=".mp4,.mov,.m4v,.webm,.mkv,.avi,.ogv,.ogg,.jpg,.jpeg,.png">
@@ -173,7 +172,6 @@
       </div>
       <footer>
         <div class="flow-row">
-          <label class="check-row"><input id="material-rights" type="checkbox"><span>我已核对来源和许可，有权导入并使用所选素材。</span></label>
           <button class="text-button" data-do="export">导出镜头清单 ↓</button>
         </div>
         <div class="flow-row">

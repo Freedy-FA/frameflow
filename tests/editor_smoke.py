@@ -137,8 +137,6 @@ def model_test(c, base, url, task_id):
                 "vision": "test-vision", "api_key": "mock-only",
             }).raise_for_status()
             args = dict(revision=1, clip=1, playhead=0, model=True, prompt="加字幕")
-            assert c.post(url + "/suggest", json=args).status_code == 400 and not received
-            args["consent"] = True
             valid = c.post(url + "/suggest", json=args)
             assert valid.json()["ops"][0]["caption"] == "本地模拟建议", valid.text
             for _ in range(3):
@@ -213,7 +211,7 @@ def run(c, base, root):
 
     def upload(route, name):
         with open(root / name, "rb") as f:
-            fields = {"rights_confirmed": "true"} if route != "studio/music" else {}
+            fields = {}
             if route == "import":
                 fields["title"] = "测试剪辑"
             return request(api + route, data=fields,
@@ -281,7 +279,7 @@ def run(c, base, root):
         assert len(bright) == 90
         assert [i for i, on in enumerate(bright) if on] == [*range(2, 17), *range(45, 60)], bright
     verify_subtitles(small)
-    dialogue_job = post(edit_url+"/export", revision=5, rights_confirmed=True)
+    dialogue_job = post(edit_url+"/export", revision=5)
     for _ in range(300):
         rendered = c.get(api+"tasks/"+dialogue_job["id"]).json()
         if rendered["stage"] != "rendering":
@@ -321,8 +319,7 @@ def run(c, base, root):
     small.write_bytes(request(url + "/preview", json={"revision": 5}).content)
     check(small, 105, (360, 360))
     check_mix(small)
-    request(url + "/export", 400, json={"revision": 5, "rights_confirmed": False})
-    export = post(url + "/export", revision=5, rights_confirmed=True)
+    export = post(url + "/export", revision=5)
     assert export["edit"]["revision"] == 5
     post(url, revision=5, history="undo")
     task_url = api + "tasks/" + export["id"]
@@ -342,7 +339,7 @@ def run(c, base, root):
     # Dissolve starts with the last teal frame and ends with a gray picture.
     assert pixel(2)[1] - pixel(2)[0] > 50 and max(pixel(2.6)) - min(pixel(2.6)) < 10
     assert c.get(api + "tasks/" + task["id"]).json()["updated_at"] == task["updated_at"]
-    manifest = post(task_url + "/publish", rights_confirmed=True, platforms=["douyin"],
+    manifest = post(task_url + "/publish", platforms=["douyin"],
                     expected_updated_at=export["updated_at"])["publish_manifest"]
     assert manifest["edit"] == export["edit"]
     assert post(timelines, kind="task", id=export["id"])["timeline"] == p["timeline"]
@@ -359,7 +356,7 @@ def run(c, base, root):
     ]))
     small.write_bytes(request(timelines + "/" + short["id"] + "/preview", json={"revision": 1}).content)
     check(small, 44, (640, 360), False)
-    job = post(url + "/export", revision=6, rights_confirmed=True)
+    job = post(url + "/export", revision=6)
     assert post(api + "studio/edits/" + job["id"])["cancelled"]
     for _ in range(80):
         cancelled = c.get(api + "tasks/" + job["id"]).json()

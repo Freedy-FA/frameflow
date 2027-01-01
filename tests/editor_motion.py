@@ -101,7 +101,7 @@ def run(root, c, base):
     assert c.get(url).json() == p
     print("Split inside both animations preserves per-frame compositing", flush=True)
     p = post(ops=split)
-    task = post("/export", rights_confirmed=True)
+    task = post("/export")
     for _ in range(600):
         task = c.get(base+"/api/tasks/"+task["id"]).json()
         if task["stage"] != "rendering":

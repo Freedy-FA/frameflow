@@ -7,7 +7,7 @@
   const request=(action,data={})=>api("/api/studio/director",{method:"POST",headers:{...headers,"Content-Type":"application/json"},body:JSON.stringify({action,...data})});
   const demo="一架纸飞机能飞多远？\n他拿起一张白纸。\n他沿着折痕推平机翼。\n第一次抛出，飞机跌落在地。\n他又跑了几步，迎着风放飞纸飞机。\n这一次，纸飞机飞过了山坡。";
   const fresh=()=>({input:"script",style:"B2",source:demo,aspect:"vertical",language:"auto",character:"",seconds:0,planner:"local"});
-  let draft=fresh(), board=null, result=null, selected=0, catalog, library=[], busy=false, cancel=false, approved=false;
+  let draft=fresh(), board=null, result=null, selected=0, catalog, library=[], busy=false, cancel=false;
   let clock=0,clockStart=0,playing=false,timer=0,sampleURL=null,view="start",history=[];
   const shot=()=>board.shots[selected];
   const duration=x=>(x.take?.frames||x.frames)/30;
@@ -38,7 +38,6 @@
   function clearSample(){
     if(sampleURL){URL.revokeObjectURL(sampleURL);sampleURL=null}
     $("#di-movie")?.pause();
-    approved=false;
   }
   function dirty(single=true){
     if(single)delete shot().take;else for(const item of board.shots)delete item.take;
@@ -125,7 +124,7 @@
   function boardHead(){
     return `<div class="di-row di-config">${input("片名","title",board.title,'maxlength="120"')}${select("画风","style",Object.fromEntries(catalog.styles.filter(x=>x[0][0]===letter(board)).map(([code,name])=>[code,code+" · "+name])),board.style)}
       ${select("画幅","aspect",aspect,board.aspect)}${select("造型","actor",catalog.vocabulary.actor,board.actor)}
-      ${select("旁白","voice",{off:"无旁白",local:"本机语音",model:"配音模型"},board.voice)}
+      ${select("旁白","voice",{off:"无旁白",local:"本机语音",model:"配音模型（发送台词，可能计费）"},board.voice)}
       ${check("effects","音效",board.effects)}${check("captions","字幕",board.captions)}
     </div>`
   }
@@ -159,7 +158,7 @@
           </div>
           ${!isA&&!x.material_id?`<div class="di-row">${btn("ink",x.drawing?.length?"编辑自绘道具":"＋ 自绘道具")}${x.drawing?.length?btn("share-prop","套用到同类道具"):""}</div>`:""}
           <label>画面说明<textarea data-v="visual" rows="2" maxlength="350">${esc(x.visual)}</textarea></label>
-          <small>${isA?"模型使用角色设定、画面说明和相邻动作。":"代码绘制由上面的造型、动作、场景和道具驱动。画面说明供编导参考。"}</small>
+          <small>${isA?"点击生成会将本镜提示词发送到配置的视频模型，可能计费。":"代码绘制由上面的造型、动作、场景和道具驱动。画面说明供编导参考。"}</small>
           ${select("视频原件","material_id",{"":isA?"选择本机视频":"使用代码绘制",...media},x.material_id||"")}
           ${x.material_id?input("原片入点 · 帧","start",x.start,'type="number" min="0"'):""}
           <div class="di-row">${upload("导入视频","material","video/*")}${isA?btn("generate","模型生成本镜","di-accent"):""}
@@ -168,7 +167,7 @@
       </div>
       <div class="di-row di-bottom"><div class="di-row">
         ${btn("json","保存导演稿")}${btn("prompts","导出提示词")}${board.music?btn("unmusic","移除配乐"):upload("导入配乐","music","audio/*")}
-      </div><div class="di-row">${check("approved","已审看分镜和样片，确认素材与声音使用权",approved)}
+      </div><div class="di-row">
         ${btn("render","制作全片　→","di-primary")}</div></div></div>`;
     const el=$('[data-shot="'+selected+'"]');
     if(el){const list=$(".di-rail");list.scrollTop=el.offsetTop-list.offsetTop-54;list.scrollLeft=el.offsetLeft-list.offsetLeft-12}
@@ -261,20 +260,9 @@
     }
     timer=requestAnimationFrame(step)
   }
-  function rights(){return approved||confirm("请确认你有权使用本次选择的素材、文案和声音。")}
-  function consent(msg){
-    if(!confirm(msg+" 可能产生费用，是否继续？"))throw Error("已取消，没有发起模型请求。");
-    return true
-  }
-  function narrator(indices){
-    return board.voice==="model"&&indices.some(i=>board.shots[i].line.trim()&&!board.shots[i].narration)&&
-      consent("将所选镜头的台词发送到已配置的配音模型。")
-  }
   async function movie(mode){
-    const indices=mode==="preview"?[selected]:board.shots.map((_,i)=>i);
-    if(indices.some(i=>board.shots[i].narration||board.shots[i].material_id)||board.music){if(!rights())return}
-    const r=await request(mode,{board,...(mode==="preview"?{shot:selected+1}:{}),model_consent:narrator(indices),rights_confirmed:true});
-    clearSample();$('[data-v=approved]').checked=false;
+    const r=await request(mode,{board,...(mode==="preview"?{shot:selected+1}:{})});
+    clearSample();
     const bytes=Uint8Array.from(atob(r.mp4),c=>c.charCodeAt(0));
     sampleURL=URL.createObjectURL(new Blob([bytes],{type:"video/mp4"}));
     for(const el of all(".di-screen>*"))el.hidden=true;
@@ -282,25 +270,20 @@
     await v.play().catch(()=>{});
     say((mode==="preview"?"本镜":"片头")+"样片已生成 · "+seconds(r.frames/30)+"。可核对动作、配音和字幕。")
   }
-  function validateReady(){
-    if(!approved)throw Error("请先审看分镜与样片，再勾选使用权确认。")
-  }
-  async function take(i,model_consent){
-    const r=await request("take",{board,shot:i+1,model_consent,approved:true,rights_confirmed:true});
+  async function take(i){
+    const r=await request("take",{board,shot:i+1});
     board.shots[i].take=r.take;save()
   }
   async function produce(){
-    validateReady();
     if(letter(board)==="A"&&board.shots.some(x=>!x.material_id))throw Error("请先逐镜生成或选用视频，已选镜头会保留。");
-    const model_consent=narrator(board.shots.map((_,i)=>i));
     for(let i=0;i<board.shots.length;i++){
       say("正在制作镜头 "+num(i)+" / "+board.shots.length+"，完成后会保存到素材库。");
-      await take(i,model_consent);
+      await take(i);
       $(".di-rail").innerHTML=rail();
       if(cancel){say("已停止。完成的镜头保留在素材库，再次制作会复用。");return}
     }
     say("正在创建可编辑工程…");
-    result=await request("render",{board,approved:true,rights_confirmed:true});
+    result=await request("render",{board});
     save();navigate("film");refreshTasks().catch(()=>{})
   }
   function film(){
@@ -420,7 +403,6 @@
       if(k==="planner")start();
       save();return
     }
-    if(k==="approved"){approved=v;return}
     if(k==="prop"&&v==="custom"&&!shot().drawing?.length){
       if(letter(board)==="A"||shot().material_id){el.value=shot().prop;say("自绘道具仅用于代码绘制的镜头。",true);return}
       el.value=shot().prop;ink();return
@@ -436,7 +418,6 @@
       clock=minClock(Math.round(x.frames*x.beat/100));edit()
     }else{
       plain();paint();$(".di-rail").innerHTML=rail();
-      $('[data-v=approved]').checked=false;
     }
     $('[data-di=film]').disabled=!result;
     say();save()
@@ -462,8 +443,7 @@
         const r=await request("prompts",{board:incoming.board||incoming});
         archive();board=r.board;selected=0;result=null;clearSample();navigate("board");return
       }
-      if(!rights())return;
-      const body=new FormData();body.append("file",f);body.append("rights_confirmed","true");
+      const body=new FormData();body.append("file",f);
       if(k==="material"){
         const m=await api("/api/materials",{method:"POST",body});
         if(!m.duration_seconds)throw Error("请选择本机视频。");
@@ -502,8 +482,7 @@
     if(op==="plan")return run("正在编排镜头…",async()=>{
       if(!draft.source.trim())throw Error("先写一句想讲的内容。");
       if(!$("#di-body input[type=number]").checkValidity())throw Error("请填写 0–1800 的整数秒数。");
-      const model_consent=draft.planner==="model"&&consent("将文稿和角色说明发送到已配置的文本模型。");
-      const r=await request("plan",{...draft,model_consent});
+      const r=await request("plan",{...draft});
       archive();clearSample();board=r.board;result=null;selected=0;clock=Math.round(shot().frames*.35);navigate("board");
       say("已生成 "+board.shots.length+" 镜。可先播放无声预演，再试听或看带声音的片头。")
     });
@@ -524,13 +503,11 @@
     if(op==="prompts")return run("正在整理镜头说明…",async()=>download(samplePrompt(await request("prompts",{board})),"text/markdown","逐镜提示词.md"));
     if(op==="preview"||op==="sample")return run(op==="preview"?"正在制作本镜样片…":"正在制作最多 20 秒的片头样片…",()=>movie(op));
     if(op==="generate")return run("正在等待模型返回视频…",async()=>{
-      if(!rights())return;
-      const model_consent=consent("确认本镜分镜，将画面说明、台词及角色描述发送到视频模型生成一段新视频。");
-      const r=await request("generate",{board,shot:selected+1,model_consent,approved:true,rights_confirmed:true});
+      const r=await request("generate",{board,shot:selected+1});
       library=(await api("/api/materials")).items;shot().material_id=r.material_id;shot().start=0;dirty();edit();say("视频已入库，请检查播放效果并调整入点。")
     });
     if(op==="take")return run("正在绘制这一个镜头…",async()=>{
-      validateReady();await take(selected,narrator([selected]));edit();say("镜头已保存，可在时间线的素材库搜索「火柴人导演」。")
+      await take(selected);edit();say("镜头已保存，可在时间线的素材库搜索「火柴人导演」。")
     });
     if(op==="render")return run("正在准备成片…",produce,true);
     if(["add","up","down","remove","unmusic","unvoice"].includes(op)){

@@ -11,7 +11,7 @@
     music:null, musicName:"", source:"local", output:null, skill:null, skillTiming:[],
     originalAudio:false,listen:false, studyId:null, studyTitles:[], quick:false});
   let d = initial(), cfg = {}, library = [], tasks = [], locked = false;
-  let monitor = 0, approved = false, uploadRights = false, found = {};
+  let monitor = 0, found = {};
   try { Object.assign(d, JSON.parse(localStorage.getItem(key) || "{}")); } catch {}
   if(!d.batch)d.transcribe=d.listen=false;
   const persist = () => {
@@ -30,7 +30,7 @@
     restore:async(data,ref)=>{
       await loadData();
       d={...initial(),...data,step:2,draft:ref,output:null};
-      found={};approved=uploadRights=false;
+      found={};
       go(2);
       const missing=d.plan.scenes.filter(v=>v.material_id&&!itemById(v.material_id)).length;
       if(missing)say(`有 ${missing} 镜缺少本机素材，请重新选择。`,true);
@@ -52,7 +52,7 @@
       plan:{title:clean,description:"",tags:[],scenes:times.map((seconds,i)=>({
         seconds,start:0,visual:"镜头 "+(i+1),keyword:"",line:"",material_id:null}))},
       draft:{id:crypto.randomUUID(),group},step:2};
-    found={};approved=uploadRights=false;
+    found={};
     go(2);return true;
   }
   const skills = createSkillLibrary({studio,activate:useSkill,changed:skillChanged,isBusy:()=>locked,
@@ -63,16 +63,8 @@
   }});
   const limit=24;
   createTrends({studio,skills:()=>skills.load(),measure:files=>run("正在导入参考片…",async()=>{
-    // Consent here is only for the requested import and local measurements.
-    approved=true;
-    try{
-      if(files.length)await addRefs(files);
-      if(await analyze(true)&&location.hash==="#workspace")await editReferenceSkill(true);
-    }finally{
-      approved=false;
-      const consent=body.querySelector('[data-bind="rights"]');
-      if(consent)consent.checked=false;
-    }
+    if(files.length)await addRefs(files);
+    if(await analyze(true)&&location.hash==="#workspace")await editReferenceSkill(true);
   }),start:async({origin,topic,notes,skill,links})=>{
     if(locked)throw Error("工作台还在处理当前任务，请稍后再试。");
     if((d.plan||d.report||d.references.length||d.links.trim()||d.batch||d.topic||d.notes||d.music)&&
@@ -82,7 +74,6 @@
     try{
       if(d.plan)await drafts.protect();
       d={...initial(),topic,notes,links,trend:origin};
-      approved=uploadRights=false;
       found={};
       if(skill){
         d.report={summary:skill.rules.summary,rules:skill.rules};
@@ -104,7 +95,7 @@
     if(d.plan)await drafts.protect();
     await loadData();
     d={...initial(),report:row.report,references:row.references,studyTitles:row.titles,studyId:row.id};
-    approved=uploadRights=false;found={};
+    found={};
     go(1);return true;
   }
   async function saveStudy(){
@@ -248,7 +239,7 @@
         <div class="st-row sk-import"><label class="st-upload">＋ 导入本机原片<input type="file" data-upload="refs" accept=".mp4,.mov,.webm,.mkv,.m4v,.avi" multiple></label>${btn("import","仅导入链接")}</div>
       </div>
       <aside class="st-side">${listRefs()}</aside></div>
-      ${check("rights","我有权处理这些参考片。使用 AI 时，同意发送采样画面、镜头时长、混音测量和原声标注。",approved)}
+      <small>AI 复述会将采样画面、镜头时长、混音测量和原声标注发送给所配模型。</small>
       ${check("transcribe","同时转写口播，向语音模型发送每片前 3 分钟内的音频。",d.transcribe)}
       ${check("listen","听辨 BGM 和人声层次。向音频模型发送每片前 3 分钟内最多 24 秒的混音。",d.listen)}
       <div id="st-batch" class="st-note" ${d.batch?.groups.length?"":"hidden"}>${batchNote()}</div>
@@ -259,7 +250,6 @@
   }
 
   async function addRefs(files=null) {
-    if(!approved)throw Error("请先勾选参考视频处理授权。");
     const rows=files?[...files]:referenceLinks(d.links);
     if(rows.length+d.references.length>limit)throw Error(`参考视频共限 ${limit} 条，请减少数量。`);
     if(!rows.length)return;
@@ -269,7 +259,7 @@
       try{
         let t;
         if(files){
-          const fd=new FormData();fd.set("rights_confirmed","true");fd.set("file",row);
+          const fd=new FormData();fd.set("file",row);
           t=await api("/api/import",{method:"POST",body:fd});
         }else{
           const id=douyinWorkId(new URL(row));
@@ -290,7 +280,6 @@
     if(errors.length)throw Error(errors.join(" ｜ ")+"。已保留成功项，可重试失败项或清空待导入链接后继续。");
   }
   async function analyze(localOnly=false){
-    if(!approved)throw Error("请先确认参考片处理授权。");
     if(!localOnly){
       if(!cfg.vision||!cfg.base_url){openConfig();throw Error("请先设置视觉模型，或仅在本机拆镜与测音。");}
       if(d.transcribe&&!cfg.asr)throw Error("请配置语音转写模型，或取消转写。");
@@ -345,14 +334,14 @@
       for(let i=groups.length;i<count;i++){
         say(`正在复述第 ${i+1} / ${count} 组 · 请保留此页…`);
         const references=d.references.slice(i*6,i*6+6);
-        const report=await studio("style",{references,transcribe:d.transcribe,listen:d.listen,consent:true});
+        const report=await studio("style",{references,transcribe:d.transcribe,listen:d.listen});
         groups.push(report);
         save();
       }
       if(count===1)return groups[0];
       say(`正在将 ${count} 组分析提炼成一份 Skill…`);
       const merged=await studio("style/combine",{
-        consent:true,groups:groups.map(({recaps,...summary})=>summary)
+        groups:groups.map(({recaps,...summary})=>summary)
       });
       merged.recaps=groups.flatMap(group=>group.recaps).map((r,i)=>({...r,index:i+1}));
       return merged;
@@ -483,7 +472,7 @@
     d.plan={title:Array.from(d.topic).slice(0,120).join(""),description:"",tags:[],
       scenes:times.map((seconds,i)=>({seconds,start:0,visual:`镜头 ${i+1}`,line:"",keyword:"",material_id:null}))};
     d.output=null;d.level="timing";d.voice=false;d.source="local";d.quick=true;d.undoSkill=d.remix=null;
-    found={};uploadRights=false;go(2);
+    found={};go(2);
   }
 
 
@@ -502,7 +491,7 @@
     addPack(media);
     d={...initial(),plan,topic:plan.title,quick:true,subtitles:plan.scenes.some(s=>s.line),level:skill.level,aspect:skill.aspect,
       report:{summary:skill.rules.summary,rules:skill.rules},skill:skills.selection(skill),skillTiming:skill.timing};
-    found={};approved=uploadRights=false;
+    found={};
     go(2);
     if(pack==="coast")await audition(null,true);
   }
@@ -592,9 +581,9 @@
         ${btn("fill","自动补齐素材")}</div>
         ${skills.packFor(d.skill)==="stickman"&&d.plan.scenes.some(s=>!s.material_id)?
           `<div class="st-row"><small>内置的 6 段动画只补时长足够的对应空镜，保留台词和已选素材。</small>${btn("stickman-fill","按镜号补入火柴人动画")}</div>`:""}
-        ${d.quick?`<p class="sk-quick">本机排片仅套用时长和调色。先勾选授权，再选一段长视频连续切分，或按文件顺序填入多份素材。保留已选镜头，素材原声默认静音。</p>`:""}
-        <small>自动补齐只处理空镜头。在线检索会导入时长足够的首个候选，使用前请核对来源与许可。AI 生成按所配服务计费。</small>
-        ${check("uploadRights","我有权导入所选素材，同意按所选方式检索或生成。",uploadRights)}</div>
+        ${d.quick?`<p class="sk-quick">本机排片仅套用时长和调色。可选一段长视频连续切分，或按文件顺序填入多份素材。保留已选镜头，素材原声默认静音。</p>`:""}
+        <small>合成时会按所选方式补齐空镜头。在线检索会导入时长足够的首个候选。AI 生成按所配服务计费。</small>
+      </div>
       ${d.plan.scenes.map(sceneRow).join("")}
       <div class="st-grid st-side"><div><h3>声音与字幕</h3>
       ${d.report.rules?`<p>配乐建议 · ${esc(d.report.rules.music)}</p>`:""}
@@ -604,7 +593,6 @@
         <div><h3>分发</h3>${publisher.controls()}</div></div>
       <div class="st-note st-row"><div><b>进入时间线</b> · <span id="story-captions">${d.subtitles?"逐镜台词作为字幕":"不带入台词"}</span>${d.music?" · 保留背景音乐":""} · 不生成配音</div>
       ${check("originalAudio","保留视频素材原声（仅时间线）",d.originalAudio)}</div>
-      <label class="st-check"><input type="checkbox" id="st-final-rights">我已确认所选素材、音乐和文案可用于成片。若仍缺素材，将按上面选定的方式自动获取。</label>
       <div class="st-actions">${btn("back","← 修改创作方向")}${btn("timeline","进入时间线剪辑")}${btn("produce",count<d.plan.scenes.length?"补齐素材并合成 →":"开始合成 →",true)}</div>`;
   }
 
@@ -613,12 +601,11 @@
     Object.assign(d.plan.scenes[i],{material_id:m.id,start:0});save();
   }
   async function upload(file){
-    const fd=new FormData();fd.append("file",file);fd.append("rights_confirmed","true");
+    const fd=new FormData();fd.append("file",file);
     return api("/api/materials",{method:"POST",body:fd});
   }
-  const fetchStock = id => post("/api/stock/import",{id,rights_confirmed:true});
+  const fetchStock = id => post("/api/stock/import",{id});
   async function getScene(i){
-    if(!uploadRights)throw Error("请先确认素材导入或生成授权。");
     const s=d.plan.scenes[i];
     const fits=m=>m.duration_seconds==null||m.duration_seconds+.0005>=s.seconds;
     let item;
@@ -643,7 +630,6 @@
     assign(i,item);
   }
   async function fill(){
-    if(!uploadRights)throw Error("请先确认素材导入或生成授权。");
     const errors=[];
     for(const [i,s] of d.plan.scenes.entries()){
       if(itemById(s.material_id))continue;
@@ -654,7 +640,6 @@
     if(errors.length){draw();throw Error(errors.join(" "));}
   }
   async function produce(){
-    if(!$("#st-final-rights").checked)throw Error("请确认素材、音乐和文案授权。");
     const dest=targets(body);
     if(!d.plan.title.trim())throw Error("请填写成片标题。");
     if(d.voice&&(!cfg.speech||!cfg.voice))throw Error("请先配置配音模型和音色。");
@@ -662,14 +647,11 @@
       if(!s.visual.trim()||s.seconds<.25||s.seconds>30||!Number.isFinite(s.seconds))throw Error(`请检查第 ${i+1} 镜的画面与时长。`);
     }
     const missing=d.plan.scenes.filter(s=>!itemById(s.material_id)).length;
-    if(missing&&dest.targets.length&&["commons_video","commons_photo","pexels"].includes(d.source)){
-      await fill();draw();throw Error("已补齐在线素材，请核对各镜头来源及许可，再确认分发。");
-    }
     if(missing)await fill();
     say("正在创建独立的成片任务…");
     let task;
     try{
-      task=await studio("produce",{production:{...brief(),trend:d.trend,level:d.quick&&!d.skill&&!d.references.length?"episode":d.remix||d.level,local_only:d.quick,plan:d.plan,subtitles:d.subtitles,voice:d.voice,music:d.music},rights_confirmed:true,...dest});
+      task=await studio("produce",{production:{...brief(),trend:d.trend,level:d.quick&&!d.skill&&!d.references.length?"episode":d.remix||d.level,local_only:d.quick,plan:d.plan,subtitles:d.subtitles,voice:d.voice,music:d.music},...dest});
     }catch(e){draw();throw e;}
     d.output=task.id;d.step=3;tasks.unshift(task);save();draw(true);await refreshTasks();
   }
@@ -717,9 +699,7 @@
     const el=e.target, k=el.dataset.bind, s=el.dataset.scene, i=Number(el.closest("[data-index]")?.dataset.index);
     if(k){
       const value=el.type==="checkbox"?el.checked:el.value;
-      if(k==="rights")approved=value;
-      else if(k==="uploadRights")uploadRights=value;
-      else if(["title","description","tags"].includes(k)){
+      if(["title","description","tags"].includes(k)){
         d.plan[k]=k==="tags"?value.split(/[,，#＃]/).map(t=>t.trim()).filter(Boolean):value;
       }else{
         if(d[k]!==value && ["links","transcribe","listen"].includes(k)){
@@ -754,14 +734,12 @@
     }
     if(d.step===2)publisher.changed(body,el);
     if(el.hasAttribute("data-hit")&&el.value)run("正在下载素材…",async()=>{
-      if(!uploadRights)throw Error("请先确认素材导入授权。");
       assign(idx,await fetchStock(el.value)); draw();
     });
     if(el.dataset.upload&&el.files.length){
       const files=[...el.files];el.value="";
       run("正在导入本机素材…",async()=>{
         if(el.dataset.upload==="refs")return addRefs(files);
-        if(!uploadRights)throw Error("请先确认素材导入授权。");
         if(el.dataset.upload==="music"){
           const fd=new FormData();fd.append("file",files[0]);
           d.music=(await studio("music",fd)).id;d.musicName=files[0].name;
@@ -839,7 +817,7 @@
       case "receipts":return run("正在查询发布记录…",()=>window.studioDelivery(taskById(d.output),"receipts"));
       case "send":return window.studioDelivery(taskById(d.output),"dispatch");
       case "back":return go(d.step-1);
-      case "new":return run("正在保存分镜…",async()=>{await drafts.protect();d=initial();found={};approved=uploadRights=false;go(0);});
+      case "new":return run("正在保存分镜…",async()=>{await drafts.protect();d=initial();found={};go(0);});
     }
   };
   window.studioCard=t=>`<div class="material-entry"><div><strong>${t.production.local_only?"本机排片":"AI 原创成片"} · ${t.production.plan.scenes.length} 镜</strong>

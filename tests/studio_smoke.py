@@ -111,40 +111,34 @@ def agent_clients(url, ref_id, exe, tmp):
         return
     env = dict(os.environ, FRAMEFLOW_URL=url)
 
-    def command(*args, allowed=True):
+    def command(*args):
         r = subprocess.run([str(cli), *args], capture_output=True, timeout=30, env=env)
-        if not allowed:
-            assert r.returncode and b"model_consent" in r.stderr
-            return
         assert not r.returncode, r.stderr.decode()
         return json.loads(r.stdout)
 
     before = len(calls)
-    command("study", ref_id, allowed=False)
+    command("study", ref_id, "--local")
     choices = command("skills")
     assert {s["rules"]["name"] for s in choices} == {"悬念科普", "节拍快剪", "生活纪实", "火柴人白板讲解"}
     assert len(calls) == before
-    study = command("study", ref_id, "--model-consent")
+    study = command("study", ref_id)
     file = Path(tmp)/"reviewed.json"
     file.write_text(json.dumps(study, ensure_ascii=False), encoding="utf-8")
     item = command("save-skill", str(file), ref_id, "--level", "timing")
     assert item["rules"] == rules and "recaps" not in item
-    storyboard = command("plan-with-skill", item["id"], "天光", "--model-consent")
+    storyboard = command("plan-with-skill", item["id"], "天光")
     assert storyboard["scenes"][0]["seconds"] == 3
     registry = command("accounts")
     assert len(registry["accounts"]) == 2 and not registry["browser_available"]
     account = registry["accounts"][0]["id"]
     revision = command("get", ref_id)["updated_at"]
     dispatch_args = ["dispatch", ref_id, "--account", account, "--mode", "assist",
-                     "--expected-updated-at", revision, "--rights-confirmed"]
-    denied = subprocess.run([str(cli), *dispatch_args], env=env, capture_output=True, timeout=10)
-    assert denied.returncode and b"confirm_publish" in denied.stderr
-    assert command("get", ref_id)["updated_at"] == revision
-    bad_copy = subprocess.run([str(cli), *dispatch_args, "--confirm-publish", "--copies",
+                     "--expected-updated-at", revision]
+    bad_copy = subprocess.run([str(cli), *dispatch_args, "--copies",
         json.dumps({account:{"account_id":account}})], env=env, capture_output=True, timeout=10)
     assert bad_copy.returncode and b"only title" in bad_copy.stderr
     assert command("get", ref_id)["updated_at"] == revision
-    sent = command(*dispatch_args, "--confirm-publish", "--copies",
+    sent = command(*dispatch_args, "--copies",
         json.dumps({account:{"title":"账号标题","description":"简介","tags":["清晨"]}}))
     assert sent["stage"] == "distributing"
     assert sent["deliveries"][0]["title"]=="账号标题" and sent["title"]!="账号标题"
@@ -160,18 +154,18 @@ def agent_clients(url, ref_id, exe, tmp):
     assert [entry["deliveries"] for entry in delivery_log if entry["id"]==ref_id]==[current["deliveries"]]
     assert all(d["account_id"]==account for entry in delivery_log for d in entry["deliveries"])
     assert command("receipts", ref_id) == current
-    publication = dict(id=ref_id, accounts=[account], copies={account:{"title":"MCP 标题","tags":[]}}, mode="draft", rights_confirmed=True,
+    publication = dict(id=ref_id, accounts=[account], copies={account:{"title":"MCP 标题","tags":[]}}, mode="draft",
                        creative_statement="ai_generated", expected_updated_at=current["updated_at"])
     requests = [
         ("list_video_skills", {}),
-        ("study_videos", dict(references=[ref_id], model_consent=False)),
-        ("study_videos", dict(references=[ref_id], model_consent=True)),
+        ("study_videos", dict(references=[])),
+        ("study_videos", dict(references=[ref_id])),
         ("save_video_skill", dict(references=[ref_id],rules=dict(rules,name="MCP 测试"))),
-        ("plan_with_skill", dict(id=item["id"],topic="花开",model_consent=True)),
+        ("plan_with_skill", dict(id=item["id"],topic="花开")),
         ("list_publish_accounts", {}),
         ("refresh_receipts", dict(id=ref_id)),
-        ("dispatch_video", dict(publication, confirm_publish=False)),
-        ("dispatch_video", dict(publication, confirm_publish=True)),
+        ("dispatch_video", dict(publication, accounts=[])),
+        ("dispatch_video", publication),
         ("list_deliveries", dict(account_id=account)),
         ("cancel_delivery", dict(id=ref_id,job_id=current["deliveries"][0]["job_id"])),
     ]
@@ -186,13 +180,13 @@ def agent_clients(url, ref_id, exe, tmp):
     assert rows[8]["structuredContent"]["deliveries"][-1]["mode"] == "draft"
     assert rows[8]["structuredContent"]["deliveries"][-1]["title"] == "MCP 标题"
     assert any(entry["id"]==ref_id and entry["deliveries"][-1]["tags"]==[] for entry in rows[9]["structuredContent"])
-    print("PASS: CLI and MCP reach the same distribution registry, require consent and return independent receipts")
+    print("PASS: CLI and MCP reach the same distribution registry, validate targets and return independent receipts")
     assert rows[0]["structuredContent"][0]["id"] == item["id"]
     assert rows[2]["structuredContent"]["rules"] == rules
     assert rows[3]["structuredContent"]["rules"]["name"] == "MCP 测试"
     assert rows[4]["structuredContent"]["scenes"][0]["seconds"] == 3
     assert prompts[-1]["新主题"] == "花开"
-    print("PASS: CLI and MCP study, consent, save, list, plan with saved timing")
+    print("PASS: CLI and MCP study, save, list, plan with saved timing")
 
 
 def run(url):
@@ -240,14 +234,12 @@ def run(url):
     saved = [submit("accounts", dict(platform=p, label="本机测试")) for p in ["douyin", "kuaishou"]]
     assert client.get(studio+"accounts").json()["accounts"] == saved
     submit("accounts", dict(platform="douyin", label="本机测试"), status=400)
-    task = client.post(base+"import", files={"file": ("ref.mp4", video.read_bytes())},
-                       data={"rights_confirmed": "true"}).json()
+    task = client.post(base+"import", files={"file": ("ref.mp4", video.read_bytes())}).json()
     ref = wait(client.post(base+"tasks/"+task["id"]+"/analyze", json={}).json())
     assert ref["analysis"]["audio"]["pulse_bpm"] is None
     ids = [ref["id"]]
-    submit("style", dict(references=ids, consent=False, transcribe=True), status=400)
-    submit("style", dict(references=ids*2, consent=True, transcribe=True), status=400)
-    style = submit("style", dict(references=ids, consent=True, transcribe=True))
+    submit("style", dict(references=ids*2, transcribe=True), status=400)
+    style = submit("style", dict(references=ids, transcribe=True))
     assert style["rules"] == rules and all(p.startswith("/v1/") for p in calls)
     assert style["recaps"][0]["sound"] == "模拟转录"
     assert style["recaps"][0]["transcribed"] is True
@@ -263,10 +255,9 @@ def run(url):
     music = submit("music", files={"file": ("test.mp3", audio)})["id"]
     production = dict(**brief, plan=script, voice=True, subtitles=True, music=music)
     targets = [dict(account_id=a["id"], platform=a["platform"], label=a["label"]) for a in saved]
-    request = dict(production=production, confirm_publish=False, rights_confirmed=True, targets=targets)
-    submit("produce", request, status=400)
+    request = dict(production=production, targets=targets, mode="assist")
+    submit("produce", dict(request, targets=targets*2), status=400)
     assert not any(t.get("deliveries") for t in client.get(base+"tasks").json())
-    request["confirm_publish"] = True
     child = wait(submit("produce", request))
     assert child["stage"] == "ready"
     assert [d["status"] for d in child["deliveries"]] == ["failed", "failed"]
@@ -276,9 +267,9 @@ def run(url):
     assert updated == child
     for invalid in [targets*2, [dict(targets[0], label="错误")]]:
         submit(child["id"]+"/dispatch", dict(expected_updated_at=updated["updated_at"],
-               confirm_publish=True, rights_confirmed=True, targets=invalid), status=400)
+               targets=invalid), status=400)
     submit(child["id"]+"/dispatch", dict(expected_updated_at=updated["updated_at"],
-           confirm_publish=True, rights_confirmed=True, targets=targets, creative_statement="none"), status=400)
+           targets=targets, creative_statement="none"), status=400)
     assert all(p.startswith("/v1/") for p in calls)
     stream = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-show_streams",
                                                 "-of", "json", child["file_path"]]))["streams"]
@@ -294,7 +285,7 @@ def run(url):
     assert all(c["mix"]["task"] == child["id"] and c["caption"] for c in clips)
     path = "timelines/" + timeline["id"]
     submit(path, dict(revision=1, ops=[dict(op="split", clip=1, at=15), dict(op="move", clip=3, to=1)]))
-    duplicate = wait(submit(path + "/export", dict(revision=2, rights_confirmed=True)))
+    duplicate = wait(submit(path + "/export", dict(revision=2)))
     assert not duplicate.get("deliveries") and calls == prior_calls
     info = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-show_streams",
                                                "-of", "json", duplicate["file_path"]]))["streams"]
@@ -308,13 +299,12 @@ def run(url):
                     "-movflags", "frag_keyframe+empty_moov", "-")
     group = ids[:]
     for n in range(6):
-        task = client.post(base+"import", files={"file": (f"{n}.mp4", silent)},
-                           data={"rights_confirmed": "true"}).json()
+        task = client.post(base+"import", files={"file": (f"{n}.mp4", silent)}).json()
         row = wait(client.post(base+"tasks/"+task["id"]+"/analyze", json={}).json())
         assert not row["analysis"]["has_audio"] and "audio" not in row["analysis"]
         group.append(row["id"])
     count = calls.count("/v1/chat/completions")
-    result = submit("style", dict(references=group, consent=True, transcribe=False))
+    result = submit("style", dict(references=group, transcribe=False))
     assert calls.count("/v1/chat/completions") == count + 3
     assert calls.count("/v1/audio/transcriptions") == 1
     assert [r["index"] for r in result["recaps"]] == list(range(1, 8))
@@ -338,26 +328,24 @@ def run(url):
     # Exercise the advertised maximum batch size with genuine, independent task IDs.
     full = group[:]
     for n in range(17):
-        task = client.post(base+"import", files={"file": (f"full{n}.mp4", silent)},
-                           data={"rights_confirmed": "true"}).json()
+        task = client.post(base+"import", files={"file": (f"full{n}.mp4", silent)}).json()
         full.append(wait(client.post(base+"tasks/"+task["id"]+"/analyze", json={}).json())["id"])
     count = calls.count("/v1/chat/completions")
-    maximum = submit("style", dict(references=full, consent=True, transcribe=False))
+    maximum = submit("style", dict(references=full, transcribe=False))
     assert [row["index"] for row in maximum["recaps"]] == list(range(1, 25))
     assert calls.count("/v1/chat/completions") == count + 5
-    submit("style", dict(references=full+ids, consent=True, transcribe=False), status=400)
+    submit("style", dict(references=full+ids, transcribe=False), status=400)
     assert calls.count("/v1/chat/completions") == count + 5 and not heard
     print("PASS: 24 videos in 4 groups plus 1 synthesis, 25th rejected without model call")
     assert not heard
-    short = submit("style", dict(references=group[:2], consent=True, transcribe=False, listen=True))
+    short = submit("style", dict(references=group[:2], transcribe=False, listen=True))
     assert "持续单音" in short["recaps"][0]["listening"]
     assert len(heard) == 1 and 3 <= heard[0] < 3.2 and "listening" not in short["recaps"][1]
     long = Path(video).parent/"long.mp4"
     ffmpeg("-stream_loop", "-1", "-i", str(video), "-t", "36", "-c", "copy", str(long))
-    extra = client.post(base+"import", files={"file": ("long.mp4", long.read_bytes())},
-                        data={"rights_confirmed": "true"}).json()
+    extra = client.post(base+"import", files={"file": ("long.mp4", long.read_bytes())}).json()
     wait(client.post(base+"tasks/"+extra["id"]+"/analyze", json={}).json())
-    submit("style", dict(references=[extra["id"]], consent=True, transcribe=False, listen=True))
+    submit("style", dict(references=[extra["id"]], transcribe=False, listen=True))
     assert len(heard) == 2 and 23.8 < heard[-1] < 24.2, heard
     print("PASS: opt-in audio model receives bounded samples, silent references skipped")
     builtins = client.get(studio+"skills").json()
@@ -392,7 +380,7 @@ def run(url):
     assert [s["seconds"] for s in one["scenes"]] == [3]
     one["scenes"][0]["material_id"] = script["scenes"][0]["material_id"]
     render = dict(production=dict(**saved, plan=one, voice=False, subtitles=False, notes=""),
-                  confirm_publish=False, rights_confirmed=True, targets=[])
+                  targets=[])
     one["scenes"][0]["seconds"] = 2
     submit("produce", render, status=400)
     one["scenes"][0]["seconds"] = 3

@@ -53,7 +53,7 @@ class Fixture(BaseHTTPRequestHandler):
             self.server.writes.append(self.path)
             result = dict(id=EXPORT, revision=1, frames=60, fps=30, timeline=dict(clips=[], layers=[]),
                           assets=[], transcript=[dict(text="unrequested transcript")])
-            if self.path == "/old/api/studio/edits/relink?rights_confirmed=true&summary=true":
+            if self.path == "/old/api/studio/edits/relink?summary=true":
                 assert raw == b"local fixture"
             elif self.path == "/old/api/studio/timelines?summary=true":
                 assert json.loads(raw)["kind"] == "branch"
@@ -108,7 +108,8 @@ class Fixture(BaseHTTPRequestHandler):
         if self.path != f"/api/studio/timelines/{PROJECT}/export":
             return self.send_error(404)
         self.server.started += 1
-        self.rfile.read(int(self.headers["Content-Length"]))
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        assert "rights_confirmed" not in body
         self.send_response(200)
         self.end_headers()
         self.wfile.write(json.dumps(dict(id=EXPORT, stage="rendering")).encode())
@@ -285,10 +286,15 @@ def check_concurrent(exe, url, server):
         assert "get_agent_skill" in receive(1)["instructions"]
         send("notifications/initialized")
         send("tools/list", "catalog")
-        names = [tool["name"] for tool in receive("catalog")["tools"]]
+        catalog = receive("catalog")["tools"]
+        retired = {"rights_confirmed", "model_consent", "approved", "confirm_publish"}
+        for tool in catalog:
+            schema = tool["inputSchema"]
+            assert retired.isdisjoint(schema["properties"]) and retired.isdisjoint(schema.get("required", [])), tool
+        names = [tool["name"] for tool in catalog]
         assert names.count("get_agent_skill") == 1 and "list_video_skills" in names
         assert names.count("install_skill_materials") == 1
-        export = dict(id=PROJECT, revision=1, rights_confirmed=True, wait_seconds=30)
+        export = dict(id=PROJECT, revision=1, wait_seconds=30)
         send("tools/call", "42", name="export_timeline", arguments=export)
         server.polls.get(timeout=6)
         send("tools/call", 42, name="wait_task", arguments=dict(id=EXPORT, timeout_seconds=30))
@@ -350,7 +356,7 @@ def check_audio(exe, url, server):
     with tempfile.TemporaryDirectory() as tmp:
         audio = Path(tmp) / "test.wav"
         audio.write_bytes(b"test audio")
-        args = dict(file=str(audio), rights_confirmed=True, kind="music", volume=0)
+        args = dict(file=str(audio), kind="music", volume=0)
         # Old workbenches have frame counts but no fractional seconds.
         old, = rpc(exe, url, [("import_audio", args)])
         data = old["structuredContent"]
@@ -361,8 +367,7 @@ def check_audio(exe, url, server):
             server.audio_uploads.clear()
             base = f"{url}/{prefix}"
             failed, = rpc(exe, base, [("import_audio", args)])
-            cli = subprocess.run([exe, "--server", base, "--json-errors", "import-audio", audio,
-                                  "--rights-confirmed"], capture_output=True, timeout=10)
+            cli = subprocess.run([exe, "--server", base, "--json-errors", "import-audio", audio], capture_output=True, timeout=10)
             assert failed["isError"] and cli.returncode and not cli.stdout
             for error in (failed["structuredContent"], json.loads(cli.stderr)):
                 assert error["code"] == "invalid_response" and "ops" not in error, error
@@ -377,8 +382,8 @@ def check_summary_writes(exe, url, server):
         archive.write_bytes(b"local fixture")
         ops = [dict(op="set", clip=1, volume=35)]
         for name, args, flags, project in [
-            ("relink_timeline", dict(file=str(archive), rights_confirmed=True),
-             ["relink", archive, "--rights-confirmed"], EXPORT),
+            ("relink_timeline", dict(file=str(archive)),
+             ["relink", archive], EXPORT),
             ("branch_timeline", dict(id=PROJECT, revision=2, saved_revision=1),
              ["branch-version", PROJECT, "2", "1"], EXPORT),
             ("edit_timeline", dict(id=PROJECT, revision=2, ops=ops, dry_run=True, summary=True),
@@ -507,14 +512,26 @@ def check(exe, url, server):
                             ("list_tasks", {})], initialize=False)
     assert legacy[0]["structuredContent"]["stage"] == "ready"
     assert legacy[1]["structuredContent"] == tasks
+    # Accept retired booleans from older MCP clients without weakening other validation.
+    before = server.started
+    args = dict(id=PROJECT, revision=1)
+    old, malformed, unrelated = rpc(exe, url, [
+        ("export_timeline", dict(args, rights_confirmed=True)),
+        ("export_timeline", dict(args, rights_confirmed="true")),
+        ("export_timeline", dict(args, confirm_publish=True)),
+    ])
+    assert not old["isError"] and old["structuredContent"]["id"] == EXPORT, old
+    for result in (malformed, unrelated):
+        assert result["isError"] and result["structuredContent"]["code"] == "invalid_arguments", result
+    assert server.started == before + 1
     # The fixture acknowledges the POST without the supplied request_id.
     # Neither client should report success or blindly submit a second job.
-    keyed = dict(id=PROJECT, revision=1, rights_confirmed=True, request_id=PROJECT)
+    keyed = dict(id=PROJECT, revision=1, request_id=PROJECT)
     before = server.started
     response, = rpc(exe, url, [("export_timeline", keyed)])
     assert response["isError"]
     cli = subprocess.run([exe, "--server", url, "--json-errors", "timeline", "export", PROJECT,
-                          "1", "--rights-confirmed", "--request-id", PROJECT],
+                          "1", "--request-id", PROJECT],
                          capture_output=True, timeout=10)
     assert cli.returncode and not cli.stdout
     for error in (json.loads(cli.stderr), response["structuredContent"]):
@@ -522,12 +539,12 @@ def check(exe, url, server):
     assert server.started == before + 2
     # The export was accepted. Even if polling subsequently breaks, recover
     # the new task ID without parsing an error message or starting another job.
-    export = dict(id=PROJECT, revision=1, rights_confirmed=True, wait_seconds=5)
+    export = dict(id=PROJECT, revision=1, wait_seconds=5)
     result, = rpc(exe, url, [("export_timeline", export)])
     assert result["isError"] and result["structuredContent"]["code"] == "invalid_response", result
     assert result["structuredContent"]["task_id"] == EXPORT
     cli = subprocess.run([exe, "--server", url, "--json-errors", "timeline", "export", PROJECT,
-                          "1", "--rights-confirmed", "--wait", "--timeout-seconds", "5"],
+                          "1", "--wait", "--timeout-seconds", "5"],
                          capture_output=True, timeout=10)
     assert cli.returncode and not cli.stdout and json.loads(cli.stderr)["task_id"] == EXPORT
     before = server.started

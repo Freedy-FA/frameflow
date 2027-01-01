@@ -168,7 +168,6 @@
     try{
       const file=b.dataset.handoff,name=b.closest("[data-export-name]").dataset.exportName;
       const portable=file==="portable",zip=file==="zip"||portable;
-      if(portable&&!confirm("将附上工程引用的完整素材，包括未剪入的画面、原声、隐藏轨道。请确认有权分享全部素材。继续下载到本机？"))return;
       const res=zip?await fetch("/api/studio/edits/handoff.zip",{
         method:"POST",headers:{...headers,"Content-Type":"application/json"},
         body:JSON.stringify({tasks:b.dataset.job.split(","),include_sources:portable})
@@ -1500,7 +1499,7 @@
         <small id="ed-unit-info">${unitHint()}</small>${dialogueControls()}<div class="ed-row ed-examples">${["清理口头禅","清理重复词","逐词高亮"].map(x=>btn("example",x)).join("")}</div>
         <small>试试「剪掉第1句里的那个」或「批量剪掉『那个』」。可在文字稿中逐处调切点。</small>`:""}
       ${useModel?`<label class="ed-check"><input id="ed-dialogue" type="checkbox" ${includeDialogue?"checked":""}>附带逐句文字稿和时间码，允许建议按句剪除或重新编排</label>
-        <label class="ed-check"><input id="ed-consent" type="checkbox">同意将本次要求、主轨参数、片段字幕与上面选中的内容发给所配模型，可能计费。不发送媒体、路径或素材编号。</label>`:
+        <small>使用模型会发送本次要求、主轨参数、片段字幕与上面选中的内容，可能计费。不会发送媒体、路径或素材编号。</small>`:
         `<details class="ed-block ed-more-examples"><summary>更多本机指令</summary><div class="ed-row ed-examples">${["识别镜头","精简口播","全片去静音","金色字幕","配乐避让","按标记生成章节","片头标题 海岬的一天","全片叠化","推近到130%","平滑推近到140%","推近回落","第2段套用第1段运镜","全片模糊背景","全片鲜明","1.25倍速","只保留第1、3句","按第3、1、2句组片"].map(x=>btn("example",x)).join("")}</div>
         <details class="ed-block" id="ed-silence"><summary>停顿检测设置</summary>
           <div class="ed-grid">${num("min_ms","最短停顿 ms",silence.min_ms,200,5000,1)}${num("edge_ms","两侧各留 ms",silence.edge_ms,0,1000,1)}${num("threshold_db","阈值 dB",silence.threshold_db,-70,-20,1)}</div>
@@ -1543,19 +1542,16 @@
       <ul>${info.sources.map(f=>`<li><span>${esc(f.name)}</span><small>${packSize(f.bytes)}</small></li>`).join("")}</ul>
       <small>含未剪入的画面、原声和隐藏轨道。仅带这版剪辑，不带成片、批注和历史。请在另一工作台用「重连工程或交接 ZIP」打开。</small>
       ${large?`<p class="ed-error">素材已超过本机导入上限 ${packSize(info.local_upload_limit)}。请先核对接收端的上传上限。</p>`:""}
-      <label class="ed-check"><input type="checkbox">确认有权打包以上完整源素材</label>
-      <div class="ed-row">${btn("save-pack","下载工程 ZIP","disabled","ed-go")}${btn("cancel-pack","收起")}</div>`;
-    const consent=box.querySelector("input"),save=box.querySelector("[data-ed=save-pack]");
-    consent.onchange=()=>{save.disabled=!consent.checked;};
+      <div class="ed-row">${btn("save-pack","下载工程 ZIP","","ed-go")}${btn("cancel-pack","收起")}</div>`;
     box.savePack=async()=>{
-      if(original!==project||!consent.checked)throw Error("请重新核对版本与素材。");
+      if(original!==project)throw Error("工程已切换，请重新打开清单。");
       const name=info.title.replace(/[<>:"/\\|?*]/g,"_").slice(0,90)+" · v"+info.cut_revision+" · 工程";
       // Keep large originals out of browser memory when the local file API is available.
       const handle=info.source_bytes>=128*1024*1024&&window.showSaveFilePicker?
         await window.showSaveFilePicker({suggestedName:name+".zip",types:[{description:"工程 ZIP",accept:{"application/zip":[".zip"]}}]}):null;
       message("正在打包完整素材并生成校验清单…");
       const res=await fetch(root+path,{method:"POST",headers:{...headers,"Content-Type":"application/json"},
-        body:JSON.stringify({...selection,rights_confirmed:true})});
+        body:JSON.stringify(selection)});
       if(!res.ok)throw Error((await res.json()).error||"工程打包失败");
       if(res.status!==200||res.headers.get("content-type")?.split(";")[0].trim().toLowerCase()!=="application/zip"||
          res.headers.get("x-frameflow-project-id")!==original.id||
@@ -1572,7 +1568,7 @@
     };
     target.closest(".ed-row").after(box);
     box.scrollIntoView({block:"nearest"});
-    consent.focus({preventScroll:true});
+    box.querySelector("[data-ed=save-pack]").focus({preventScroll:true});
     message();
   }
   function versionPanel(){
@@ -1824,7 +1820,6 @@
       <div class="ed-block"><b>同时导出其他画幅</b>
         ${Object.entries(aspect).filter(([key])=>key!==doc().aspect).map(([key,label])=>`<label class="ed-check"><input type="checkbox" name="extra-aspect" value="${key}">${label}</label>`).join("")}
         <small>每个画幅单独生成一条任务。保留工程画幅和剪辑历史，请分别检查构图与字幕。</small></div>
-      <label class="ed-check"><input id="ed-rights" type="checkbox">我有权使用本次剪辑的画面、声音和文字。</label>
       ${btn("export","生成本机成片",total()?"":"disabled","ed-go")}
       <p class="ed-note">创建独立任务，可关闭剪辑窗口。导出不会发布到平台。</p>
       <div class="ed-row">${btn("json","工程 JSON ↓")}${btn("srt","字幕 SRT ↓")}${btn("mix","混音 M4A ↓")}</div><p class="ed-note">混音含主轨与已启用的附加音频。工程文件仅保存编辑参数和本机素材编号。</p>`;
@@ -2146,10 +2141,9 @@
       return linePlan({op:"import_srt",srt});
     }
     if(kind==="relink"){
-      if(!confirm("将导入 ZIP 中的源素材并新建独立工程。请确认有权导入和编辑这些素材。"))return;
       const gen=epoch;
       message("正在本机校验 ZIP、重连素材…");
-      const restored=await api("/api/studio/edits/relink?rights_confirmed=true",{method:"POST",headers:{...headers,"Content-Type":"application/zip"},body:files[0]});
+      const restored=await api("/api/studio/edits/relink",{method:"POST",headers:{...headers,"Content-Type":"application/zip"},body:files[0]});
       if(gen!==epoch)return;
       // The import has already committed. Reload must reopen this new project
       // even if the subsequent library refresh fails.
@@ -2166,7 +2160,6 @@
       return load({kind:"import",timeline:data.timeline||data});
     }
     if(kind==="sound"&&!total())throw Error("请先添加主轨片段。");
-    if(!confirm("请确认你拥有或获准导入并编辑所选文件。"))return;
     const gen=epoch;
     for(const [i,f] of files.entries()){
       if(gen!==epoch)return;
@@ -2177,7 +2170,6 @@
         if(gen===epoch)return addLayer({kind:"sound",media:{music:result.id},volume:35,repeat:true,fade:0,in_frame:0},total()-head);
         return;
       }
-      body.append("rights_confirmed","true");
       const a=await api("/api/materials",{method:"POST",body});
       if(gen!==epoch)return;
       items.unshift(a);sourceTab="library";query="";$("#ed-search").value="";bank();
@@ -2193,12 +2185,11 @@
     setTimeout(()=>URL.revokeObjectURL(a.href),30000);
   }
   async function deliver(){
-    if(!$("#ed-rights").checked)throw Error("请先确认本次剪辑的素材授权。");
     const gen=epoch,revision=project.revision,path=route("/export");
     const targets=[doc().aspect,...Array.from(dialog.querySelectorAll("[name=extra-aspect]:checked"),v=>v.value)];
     // Every job references the same revision. If a concurrent edit wins,
     // report which canvases failed instead of retrying on the newer cut.
-    const results=await Promise.allSettled(targets.map(aspect=>request(path,{revision,rights_confirmed:true,aspect})));
+    const results=await Promise.allSettled(targets.map(aspect=>request(path,{revision,aspect})));
     refreshTasks().catch(e=>showToast(e.message,true));
     if(gen!==epoch||!project||!dialog.open)return;
     const pane=$("#ed-fields");
@@ -2521,7 +2512,6 @@
         return change([{op:"layer_control",index:layerIndex+1,[k]:!focused()[k]}],{layer:layerIndex,at:head});
       }
       case "mix":{
-        if(!$("#ed-rights").checked)throw Error("请先确认本次剪辑的素材授权。");
         const src=await renderPreview(undefined,"/mix");
         const a=document.createElement("a");a.href=src;a.download=doc().title+".m4a";a.click();
         setTimeout(()=>URL.revokeObjectURL(src),30000);
@@ -2668,8 +2658,6 @@
       case "example":question=target.textContent;proposal=null;fields();return;
       case "suggest":{
         stop();
-        const consent=!!$("#ed-consent")?.checked;
-        if(useModel&&!consent)throw Error("请先确认发送范围。");
         if(!useModel&&$("#ed-silence")){
           for(const el of $$("#ed-silence input"))if(!el.reportValidity())return;
         }
@@ -2685,7 +2673,7 @@
         let p;
         try{
           const response=await fetch(root+route("/suggest"),{method:"POST",headers:{...headers,"Content-Type":"application/json"},
-            body:JSON.stringify({revision:project.revision,clip:prior.length?Math.min(n,priorCount):n,playhead:head,prompt,model,consent,dialogue:includeDialogue,ripple,silence,prior,broll,compact}),signal:current.signal});
+            body:JSON.stringify({revision:project.revision,clip:prior.length?Math.min(n,priorCount):n,playhead:head,prompt,model,dialogue:includeDialogue,ripple,silence,prior,broll,compact}),signal:current.signal});
           const raw=await response.text();
           current.signal.throwIfAborted();
           try{p=JSON.parse(raw);}catch{throw Error("无法解析剪辑建议，请检查参数。");}
@@ -2820,7 +2808,7 @@
     if(f.id==="ed-line-search"){lineFilter=f.value;listLines();}
     if(f.id==="ed-range"){stop();seek(f.valueAsNumber,true);}
     if(f.id==="ed-search"){query=f.value;bank();}
-    if(f.id==="ed-question"){question=f.value;proposal=null;$(".ed-plan")?.remove();if($("#ed-consent"))$("#ed-consent").checked=false;}
+    if(f.id==="ed-question"){question=f.value;proposal=null;$(".ed-plan")?.remove();}
   });
   dialog.addEventListener("change",e=>{
     const el=e.target;
@@ -2852,7 +2840,7 @@
         for(const opt of select.options)opt.defaultSelected=opt.value===value;
       }
     }
-    if(el.id==="ed-dialogue"){includeDialogue=el.checked;$("#ed-consent").checked=false;}
+    if(el.id==="ed-dialogue")includeDialogue=el.checked;
     if(el.id==="ed-quality"){
       stop();precise=el.value==="precise";showResult=precise&&!!previewUrl&&!dirty;
       seek(head);message(precise?"精确合成 · 播放时生成当前版本预览":"实时播放 · 转场、调色和混音以精确合成为准");return;

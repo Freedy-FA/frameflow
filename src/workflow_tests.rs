@@ -218,12 +218,13 @@ async fn covers_and_latest_copy_survive_local_export() -> anyhow::Result<()> {
     assert_eq!(saved.covers.len(), 2);
     assert!(store.save(task.clone()).await.is_err());
     let endpoint = format!("{url}/publish");
-    let mut params = json!({"rights_confirmed":false,"platforms":["douyin"],"creative_statement":"none","metadata":{"title":" 新标题 ","description":"正文\n出处","tags":["#校园 #校徽","校园"]}});
+    let mut params = json!({"platforms":["douyin"],"creative_statement":"none","metadata":{"title":" 新标题 ","description":"正文\n出处","tags":["#校园 #校徽","校园"]}});
+    let mut invalid = params.clone();
+    invalid["platforms"] = json!([]);
     assert_eq!(
-        http.post(&endpoint).json(&params).send().await?.status(),
+        http.post(&endpoint).json(&invalid).send().await?.status(),
         StatusCode::BAD_REQUEST
     );
-    params["rights_confirmed"] = json!(true);
     params["expected_updated_at"] = json!(task.updated_at);
     assert_eq!(
         http.post(&endpoint).json(&params).send().await?.status(),
@@ -240,6 +241,11 @@ async fn covers_and_latest_copy_survive_local_export() -> anyhow::Result<()> {
         .await?;
     assert_eq!(result.stage, Stage::Packaged);
     let manifest = result.publish_manifest.unwrap();
+    assert!(
+        serde_json::to_value(&manifest)?
+            .get("rights_confirmed")
+            .is_none()
+    );
     assert_eq!(manifest.covers.len(), 2);
     assert_eq!(manifest.creative_statement, "none");
     assert_eq!(manifest.tags, ["校园", "校徽"]);
@@ -321,6 +327,7 @@ fn legacy_records_with_no_covers_are_still_readable() {
     let restored = serde_json::from_value::<VideoTask>(old).unwrap();
     assert!(restored.covers.is_empty());
     let manifest = restored.publish_manifest.unwrap();
+    assert_eq!(manifest.rights_confirmed, Some(true));
     assert!(
         manifest.revision.is_none()
             && manifest.covers.is_empty()
@@ -387,16 +394,15 @@ async fn shot_plan_exports_a_separate_silent_cut() -> anyhow::Result<()> {
     });
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let http = Client::builder().no_proxy().build()?;
-    let upload = |confirmed: bool| {
+    let upload = |name: &str| {
         http.post(format!("{base}/materials")).multipart(
             Form::new()
-                .text("rights_confirmed", confirmed.to_string())
                 .text("credit", "synthetic")
-                .part("file", Part::bytes(png(36, 48)).file_name("sky.png")),
+                .part("file", Part::bytes(png(36, 48)).file_name(name.to_owned())),
         )
     };
     assert_eq!(
-        upload(false).send().await?.status(),
+        upload("sky.txt").send().await?.status(),
         StatusCode::BAD_REQUEST
     );
     assert!(
@@ -404,7 +410,7 @@ async fn shot_plan_exports_a_separate_silent_cut() -> anyhow::Result<()> {
             .next()
             .is_none()
     );
-    let item = upload(true)
+    let item = upload("sky.png")
         .send()
         .await?
         .error_for_status()?
@@ -426,12 +432,12 @@ async fn shot_plan_exports_a_separate_silent_cut() -> anyhow::Result<()> {
         http.post(&url).json(&plan).send().await?.status(),
         StatusCode::CONFLICT
     );
-    let cut = |t: &VideoTask, rights: bool| {
+    let cut = |t: &VideoTask| {
         http.post(format!("{api}/montage")).json(&json!({
-        "aspect":"square","rights_confirmed":rights,"expected_updated_at":t.updated_at}))
+        "aspect":"square","expected_updated_at":t.updated_at}))
     };
     assert_eq!(
-        cut(&partial, true).send().await?.status(),
+        cut(&partial).send().await?.status(),
         StatusCode::BAD_REQUEST
     );
     plan["expected_updated_at"] = json!(partial.updated_at);
@@ -444,11 +450,7 @@ async fn shot_plan_exports_a_separate_silent_cut() -> anyhow::Result<()> {
         .error_for_status()?
         .json::<VideoTask>()
         .await?;
-    assert_eq!(
-        cut(&full, false).send().await?.status(),
-        StatusCode::BAD_REQUEST
-    );
-    let child = cut(&full, true)
+    let child = cut(&full)
         .send()
         .await?
         .error_for_status()?
@@ -483,7 +485,7 @@ async fn shot_plan_exports_a_separate_silent_cut() -> anyhow::Result<()> {
     assert_eq!(probe["streams"][0]["width"], 1080);
     let exported = http
         .post(format!("{base}/tasks/{}/publish", done.id))
-        .json(&json!({"platforms":["douyin"],"rights_confirmed":true}))
+        .json(&json!({"platforms":["douyin"]}))
         .send()
         .await?
         .error_for_status()?

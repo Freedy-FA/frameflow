@@ -333,10 +333,6 @@ pub(super) async fn plan(s: &AppState, r: &Request) -> Result<Board> {
         900
     };
     let Story { title, mut shots } = if r.planner == "model" {
-        ensure!(
-            r.model_consent,
-            "请先允许将脚本和角色说明发送给已配置的文本模型"
-        );
         let ai = Ai::new(config(s).await?)?;
         let instruction = "你是动画导演。只输出 {title,shots:[{line,visual,scene,prop,action,camera,effect,frames,beat}]}。每镜一个动作，手和物体必须接触，前后保持人物与道具连续。按给定语言创作，有冲突、转折和可见结果。input=script 必须依次保留所有原文，不增删改写。topic 创作新故事，article 摘要改编。visual 为具体画面说明；scene,prop,action,camera,effect 只能用 vocabulary 对应的英文键。frames 为 30fps 帧数。beat 为动作发生的整数百分比 15–85。不可指定素材、声音文件、链接、配置或程序。1 至 120 镜。";
         let instruction = format!(

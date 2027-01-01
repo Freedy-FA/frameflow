@@ -33,8 +33,7 @@ def lose_export_response(exe, http, base, project, revision):
         proxy.timeout = 10
         handled = pool.submit(proxy.handle_request)
         proc = subprocess.run([exe, "--json-errors", "--server", f"http://127.0.0.1:{proxy.server_port}",
-                               "timeline", "export", project, str(revision), "--request-id", key,
-                               "--rights-confirmed"], capture_output=True, timeout=25)
+                               "timeline", "export", project, str(revision), "--request-id", key], capture_output=True, timeout=25)
         handled.result(timeout=20)
     assert len(accepted) == 1 and proc.returncode and not proc.stdout, proc
     error = json.loads(proc.stderr)
@@ -91,7 +90,7 @@ def exercise(exe, root, http, base):
     cli("wait", str(uuid4()), "--timeout-seconds", 0, error="invalid_arguments")
     assert call("wait_task", id=str(uuid4()), error="not_found")["http_status"] == 404
 
-    original = call("import_video", file=str(root / "source.mp4"), rights_confirmed=True)
+    original = call("import_video", file=str(root / "source.mp4"))
     tid = original["id"]
 
     def check_no_render(stage):
@@ -125,7 +124,7 @@ def exercise(exe, root, http, base):
     assert call("edit_timeline", **edit, error="conflict")["http_status"] == 409
     assert cli("timeline", "undo", p["id"], p["revision"], error="conflict")["http_status"] == 409
 
-    export = dict(id=p["id"], revision=cut["revision"], rights_confirmed=True,
+    export = dict(id=p["id"], revision=cut["revision"],
                   aspect="square", request_id=str(uuid4()))
     call("export_timeline", **export, wait_seconds=-1, error="invalid_arguments")
     for invalid in ["", "not-a-uuid", None]:
@@ -138,7 +137,7 @@ def exercise(exe, root, http, base):
     call("list_tasks", request_id="invalid", error="invalid_arguments")
 
     # Simultaneous retries must produce one task.
-    cmd = ["timeline", "export", p["id"], cut["revision"], "--rights-confirmed",
+    cmd = ["timeline", "export", p["id"], cut["revision"],
            "--aspect", "square", "--request-id", export["request_id"]]
     with ThreadPoolExecutor(max_workers=4) as pool:
         starts = list(pool.map(lambda i: cli(*cmd) if i % 2 else call("export_timeline", **export), range(4)))
@@ -152,9 +151,11 @@ def exercise(exe, root, http, base):
     assert cli(*cmd, "--wait") == done
     for change in [dict(id=str(uuid4())), dict(revision=1), dict(aspect="vertical")]:
         call("export_timeline", **dict(export, **change), error="conflict")
-    assert http.post(endpoint, json=dict(body, rights_confirmed=False), timeout=5).status_code == 400
+    # Older clients can still repeat an export using the same request ID.
+    assert http.post(endpoint, json=dict(body, rights_confirmed=False), timeout=5).json()["id"] == done["id"]
+    assert cli(*cmd, "--rights-confirmed", "--wait") == done
     # Omitting aspect here requests the original landscape canvas, not square.
-    assert cli("timeline", "export", p["id"], cut["revision"], "--rights-confirmed",
+    assert cli("timeline", "export", p["id"], cut["revision"],
                "--request-id", export["request_id"], error="conflict")["http_status"] == 409
     assert done["project_id"] == p["id"] and done["revision"] == cut["revision"]
     assert done["stage"] == "ready" and "edit" not in done and not done["busy"]
@@ -318,7 +319,7 @@ def exercise(exe, root, http, base):
     # Bad media fails in the worker. Neither client should mistake it for success.
     invalid = root / "bad.mp4"
     invalid.write_bytes(b"unreadable video")
-    broken = cli("import", invalid, "--rights-confirmed")["id"]
+    broken = cli("import", invalid)["id"]
     failure = cli("analyze", broken, "--wait", error="task_failed")
     assert failure["task_id"] == broken
     assert call("wait_task", id=broken, error="task_failed")["task_id"] == broken

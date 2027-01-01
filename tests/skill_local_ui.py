@@ -46,7 +46,6 @@ def exercise(browser, client, root, url, output):
 
     try:
         assert not client.get(url + "/api/studio/settings").json()["vision"]
-        at("[data-bind=rights]").check()
         at("[data-upload=refs]").set_input_files(root / "sample.mp4")
         at(".st-ref").wait_for()
         click("local")
@@ -80,7 +79,6 @@ def exercise(browser, client, root, url, output):
         assert not at("[data-bind=voice]").is_checked()
         assert at("[data-bind=source]").input_value() == "local"
         assert at("[data-scene=seconds]").count() == 3
-        at("[data-bind=uploadRights]").check()
         at("[data-upload=batch]").set_input_files(root / "sample.mp4")
         at("[data-scene=start]").nth(2).wait_for()
         ready()
@@ -94,7 +92,6 @@ def exercise(browser, client, root, url, output):
         assert [c.get("markers", []) for c in cut["timeline"]["clips"]] == [
             [dict(at=14, text="开场")], [], [dict(at=0, text="复验")]]
         at('[data-ed="close"]:visible').first.click()
-        at("#st-final-rights").check()
         click("produce")
         ready()
         at(".st-finish video").wait_for(timeout=45000)

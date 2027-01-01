@@ -62,7 +62,7 @@ def verify(exe, root, c, base):
     assert saved["timeline"] == draft["timeline"]
     assert c.post(url, json=body).status_code == 409
     assert c.get(url+"/transcript.srt").content.decode("utf-8-sig").strip().endswith("02,000\n海风")
-    task = c.post(url+"/export", json=dict(revision=rev+1, rights_confirmed=True)).json()
+    task = c.post(url+"/export", json=dict(revision=rev+1)).json()
     for _ in range(450):
         task = c.get(base+"/api/tasks/"+task["id"]).json()
         if task["stage"] != "rendering":

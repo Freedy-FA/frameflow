@@ -67,7 +67,7 @@ def verify(root,c,base):
     assert post("/preview",ops=[dict(op="highlights",line=1,words=[])])==[None]*90
     plain=c.get(url+"/transcript.srt").content.decode("utf-8-sig")
     assert "LEFT RIGHT" in plain and "{" not in plain
-    task=post("/export",rights_confirmed=True)
+    task=post("/export")
     for _ in range(500):
         task=c.get(base+"/api/tasks/"+task["id"]).json()
         if task["stage"]!="rendering":

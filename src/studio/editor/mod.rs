@@ -793,7 +793,8 @@ async fn render_file(
 #[serde(deny_unknown_fields)]
 struct Export {
     revision: u64,
-    rights_confirmed: bool,
+    #[serde(default, rename = "rights_confirmed")]
+    _legacy_rights: Option<bool>,
     aspect: Option<String>,
     #[serde(default, deserialize_with = "request_id")]
     request_id: Option<Uuid>,
@@ -839,11 +840,6 @@ async fn export(
     Path(id): Path<Uuid>,
     Json(r): Json<Export>,
 ) -> Answer<VideoTask> {
-    if !r.rights_confirmed {
-        return Err(Error(anyhow::anyhow!(
-            "请确认有权使用本次剪辑的素材、声音和文字"
-        )));
-    }
     // Recover the accepted snapshot even if the editor has advanced since
     // submission. Never apply the old request to a newer revision.
     if let Some(key) = r.request_id

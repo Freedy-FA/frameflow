@@ -25,13 +25,13 @@
 
 ### 从导入到成片
 
-导入抖音公开作品时，用 `frameflow resolve "<分享链接>"` 或调用 `resolve_douyin` 并传入 `{"link":"<分享链接>"}`，公开播放版会保存到本机。更新旧脚本时，仅对这两个命令移除 CLI 的 `--rights-confirmed` 或 MCP 的 `rights_confirmed`，否则会报参数错误。本机文件导入、完整源素材打包和平台发布仍按各自接口要求确认授权。
+导入抖音公开作品时，用 `frameflow resolve "<分享链接>"` 或调用 `resolve_douyin` 并传入 `{"link":"<分享链接>"}`，公开播放版会保存到本机。导入、导出、打包和分发均可直接调用，旧脚本可按[参数迁移说明](DEVELOPMENT.md#导入分析与试剪)更新。
 
-下表给出 MCP 工具的 `arguments`。尖括号代表上一步返回的编号或本机路径。示例从新工程的第 1 版开始，实际操作请使用服务返回的 `revision`。仅在已核对素材使用权时传 `rights_confirmed:true`。
+下表给出 MCP 工具的 `arguments`。尖括号代表上一步返回的编号或本机路径。示例从新工程的第 1 版开始，实际操作请使用服务返回的 `revision`。
 
 | 工具 | 参数 | 核对要点 |
 | --- | --- | --- |
-| `import_video` | `{"file":"<视频路径>","rights_confirmed":true}` | 记下原片任务 `id`。已有原片可用 `list_tasks` 加 `summary:true` 查找 |
+| `import_video` | `{"file":"<视频路径>"}` | 记下原片任务 `id`。已有原片可用 `list_tasks` 加 `summary:true` 查找 |
 | `create_timeline` | `{"task":"<原片任务>","original":true}` | 记下工程 `id` 和 `revision` |
 | `edit_timeline` | `{"id":"<工程>","revision":1,"srt_file":"<字幕路径>","dry_run":true,"summary":true}` | 记下字幕 `proposal_id`。没有 SRT 时可用[离线转写](TIMELINE.md#在同一-mcp-会话里处理长字幕) |
 | `get_timeline` | `{"id":"<工程>","revision":1,"proposal_id":"<字幕建议>","query":"测试口播","limit":5}` | 核对要删的内容和匹配总数。多次匹配时先确认范围 |
@@ -39,7 +39,7 @@
 | `get_timeline` | `{"id":"<工程>","revision":1,"proposal_id":"<剪辑建议>","query":"灯塔"}` | 灯塔仍在。再查「测试口播」，应为 0 条 |
 | `edit_timeline` | `{"id":"<工程>","revision":1,"proposal_id":"<剪辑建议>","dry_run":true,"summary":true}` | 核对帧数和行数。允许客户端接收画面时，可用 `preview_timeline` 核对剪口 |
 | `edit_timeline` | `{"id":"<工程>","revision":1,"proposal_id":"<剪辑建议>","summary":true}` | 确认剪法后再执行。这一步同时写入字幕和剪辑，记下新版本 |
-| `export_timeline` | `{"id":"<工程>","revision":2,"aspect":"square","request_id":"<新UUID>","rights_confirmed":true,"wait_seconds":15}` | 提交前保存新 UUID。完成后记录成片任务 `id` 和 `output_path` |
+| `export_timeline` | `{"id":"<工程>","revision":2,"aspect":"square","request_id":"<新UUID>","wait_seconds":15}` | 提交前保存新 UUID。完成后记录成片任务 `id` 和 `output_path` |
 | `save_handoff` | `{"tasks":["<成片任务>"],"output":"<新文件>.srt"}` | 主轨台词包含隐藏字幕。另存为 `.zip` 可得到成片和工程快照，详见[交接内容](EPISODES.md#用-agent-保存交接文件) |
 
 ### 核对画面和旧版
@@ -56,7 +56,7 @@
 
 ### 把剪辑移到另一资料库
 
-用 `pack_timeline` 把当前剪法或所选命名版本连同原件保存到本机。用 `relink_timeline` 的 `dry_run:true` 在接收方离线检查，确认目标工作台和素材授权后再导入。详见[预检、保存与重连](EPISODES.md#换机继续剪)。如果只需要成片或字幕，请用 `save_handoff`，避免附上完整原片。
+用 `pack_timeline` 把当前剪法或所选命名版本连同原件保存到本机。用 `relink_timeline` 的 `dry_run:true` 在接收方离线检查，核对目标工作台和原件清单后再导入。详见[预检、保存与重连](EPISODES.md#换机继续剪)。如果只需要成片或字幕，请用 `save_handoff`，避免附上完整原片。
 
 ### 中断后继续
 

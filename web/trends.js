@@ -588,17 +588,16 @@ function createTrends({studio,skills,start,measure}) {
         <label>套用剪法<select id="tr-skill" disabled><option>正在读取 Skill…</option></select></label>
         <button data-tr="create" class="st-main" disabled>带入分镜创作　→</button>
         <div class="tr-secondary"><button class="mini-button" data-tr="episode">沿用上期剪法</button><button class="mini-button" data-tr="find">从参考片复刻</button></div>
-        <small>带入创作后可本机排片或生成原创分镜。确认素材授权和发布账号后再分发。</small>
+        <small>带入创作后可本机排片或生成原创分镜。合成后可选择平台和账号分发。</small>
       </div>
       <details class="tr-find" ${edit.links||it.video?"open":""}>
         <summary>找同题视频 · 导入参考片</summary>
         <div id="tr-related"></div>
         <div class="tr-look"><button class="mini-button" data-tr="same-topic">搜抖音同题作品</button>
           ${external("https://search.bilibili.com/all?keyword="+query,"B 站搜同题")}</div>
-        <label>已获授权的抖音作品<textarea id="tr-links" rows="2" maxlength="98304" placeholder="粘贴作品链接或完整分享文案，可多条">${esc(edit.links??(it.video&&it.platform==="抖音"?it.url:""))}</textarea></label>
+        <label>抖音公开作品<textarea id="tr-links" rows="2" maxlength="98304" placeholder="粘贴作品链接或完整分享文案，可多条">${esc(edit.links??(it.video&&it.platform==="抖音"?it.url:""))}</textarea></label>
         <label>或选择本机原片<input id="tr-files" type="file" accept=".mp4,.mov,.webm,.mkv,.m4v,.avi" multiple></label>
-        <small>其他平台请用已授权的原片。共限 24 条，复刻只借鉴节奏和结构。</small>
-        <label class="tr-rights"><input type="checkbox" id="tr-rights">我有权导入并分析这些参考片</label>
+        <small>其他平台请用本机原片。共限 24 条，复刻只借鉴节奏和结构。</small>
         <button class="st-main" data-tr="measure">导入并在本机拆镜 →</button>
         <button class="text-button" data-tr="reference">先带入参考片学习页</button>
       </details>
@@ -608,11 +607,10 @@ function createTrends({studio,skills,start,measure}) {
     const field=q=>panel.querySelector(q);
     refreshMetadata();
     panel.querySelector(".tr-sheet").onfocusin=()=>{userPicked=true;};
-    field("#tr-files").onchange=()=>{userPicked=true;field("#tr-rights").checked=false;};
+    field("#tr-files").onchange=()=>{userPicked=true;};
     for(const [selector,name] of [["#tr-title","topic"],["#tr-angle","notes"],["#tr-links","links"]]){
       field(selector).oninput=e=>{
         userPicked=true;
-        if(name==="links")field("#tr-rights").checked=false;
         remember(it.url,{[name]:e.target.value});
       };
     }
@@ -764,7 +762,6 @@ function createTrends({studio,skills,start,measure}) {
         if(action==="reference"&&files.length)throw Error("已选本机原片，请点「导入并在本机拆镜」，或先清空文件。");
         if(action==="measure"){
           if(!canonical.length&&!files.length)throw Error("请先选择本机原片或粘贴抖音作品链接。");
-          if(!sheet.querySelector("#tr-rights").checked)throw Error("请先确认有权处理这些参考片。");
         }
         links=canonical.join("\n");
       }
@@ -779,7 +776,7 @@ function createTrends({studio,skills,start,measure}) {
         document.querySelector("#studio").scrollIntoView({block:"start"});
         document.querySelector(skill?"#st-body [data-bind=topic]":"#st-body [data-bind=links]")?.focus({preventScroll:true});
       });
-      showToast(skill?"已带入主题、创作角度和剪法。":links?"已带入待导入链接，请核对参考片授权。":"主题已保留，请导入已授权的本机参考片或粘贴抖音作品。");
+      showToast(skill?"已带入主题、创作角度和剪法。":links?"已带入链接，可直接导入参考片。":"主题已保留，请导入本机参考片或粘贴抖音作品。");
     }catch(e){message(e.message);}
     finally{sheet.inert=false;launching=false;}
   }

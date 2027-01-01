@@ -33,6 +33,7 @@ def check_ui(browser, url, refs, tmp, output):
             else:
                 route.continue_()
         elif route.request.url.endswith("/api/resolve"):
+            assert "rights_confirmed" not in route.request.post_data_json
             link = route.request.post_data_json["link"]
             resolved.append(link)
             if "bad" in link:
@@ -79,9 +80,9 @@ def check_ui(browser, url, refs, tmp, output):
         capture("start")
         click("analyze")
         ready()
-        assert "授权" in at("#st-status").inner_text()
+        assert "参考视频" in at("#st-status").inner_text()
         assert not fixture.prompts
-        at("[data-bind=rights]").check()
+        assert not at("[data-bind=rights],#import-rights,#resolve-rights,#material-rights,.publish-rights").count()
         at("[data-bind=links]").fill(
             "复制这条分享文案\nhttps://v.douyin.com/first/  https://v.douyin.com/second/，"
             "[链接](https://v.douyin.com/first/?foo=2)\nhttps://v.douyin.com/bad/")
@@ -163,11 +164,10 @@ def check_ui(browser, url, refs, tmp, output):
         assert at("[data-scene=seconds]").input_value() == "3"
         assert at("[data-scene=seconds]").get_attribute("readonly") is not None
         at("[data-bind=source]").select_option("image")
-        at("[data-bind=uploadRights]").check()
+        assert not at("[data-bind=uploadRights],#st-final-rights").count()
         click("fill")
         ready()
         capture("scene")
-        at("#st-final-rights").check()
         click("produce")
         ready()
         at(".st-finish video").wait_for(timeout=40000)
@@ -188,15 +188,13 @@ def check_ui(browser, url, refs, tmp, output):
         at(".sk-pick").first.wait_for()
         for ref in refs:
             at("#st-local-ref").select_option(ref["id"])
-        at("[data-bind=rights]").check()
         click("analyze")
         ready()
         assert "模拟第二组失败" in at("#st-status").inner_text()
         assert "已暂存 1 组" in at("#st-batch").inner_text()
         page.reload()
         at("#st-batch").wait_for()
-        assert not at("[data-bind=rights]").is_checked()
-        at("[data-bind=rights]").check()
+        assert not at("[data-bind=rights]").count()
         click("analyze")
         ready()
         assert groups == [2, 6, 1, 1], groups
@@ -249,8 +247,7 @@ def main(exe, output=None):
                                              vision="test", text="test", api_key="model-test",
                                              reasoning_effort="xhigh", image="image", asr="asr", listening="listening"))
             response.raise_for_status()
-            refs = [client.post(url+"/api/import", files={"file": (f"色彩测试 {i}.mp4", video.read_bytes())},
-                                data={"rights_confirmed": "true"}).json() for i in range(7)]
+            refs = [client.post(url+"/api/import", files={"file": (f"色彩测试 {i}.mp4", video.read_bytes())}).json() for i in range(7)]
             with sync_playwright() as p:
                 browser = p.chromium.launch(headless=True, channel=os.getenv("FRAMEFLOW_BROWSER"))
                 try:

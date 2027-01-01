@@ -123,9 +123,7 @@
 }
 .tr-find small { display:block; margin:6px 0 10px }
 .tr-find label { display:block; margin-top:10px }
-.tr-find .tr-rights { display:flex; align-items:center; gap:7px; font-size:13px; font-weight:450; margin:12px 0 }
 #trends #tr-files { padding:8px; font-size:13px; max-width:100% }
-#trends #tr-rights { margin:0; flex:none; width:16px; height:16px }
 .tr-find .st-main { width:100% }
 .tr-find .text-button { margin:8px 0 0; line-height:1.6 }
 #tr-related:not(:empty),#tr-dy-results:not(:empty) { margin:12px 0; display:grid; gap:8px }

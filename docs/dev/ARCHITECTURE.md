@@ -66,7 +66,7 @@ $env:FRAMEFLOW_URL = "http://127.0.0.1:18787"
 2. **重做分析**　[分析入口](../../src/api.rs)与[镜头方案](../../src/api/materials.rs)关联。切点变化会让旧镜头配对失效。保护用户已保存的 `shot_plan`，用双窗口用例验证旧页面提交被拒绝。
 3. **导出幂等性**　[export](../../src/studio/editor/mod.rs) 先按可选 `request_id` 查历史，`Export::replay` 核对工程、版本、画幅和后续渲染。`register_export` 在写锁内再查一次，只有新建者启动编码。工程后来更新也应能取回原任务。同一请求重试用同一编号和参数，换画幅用新编号。省略编号表示独立导出。
 4. **等待与恢复**　`TaskStore::status` 先订阅再读状态，用同一个截止时间等变化。`wait_timeout` 或取消 MCP 等待只结束等待。先按 `task_id` 续查，首个响应丢失则用 `request_id` 找回。`VideoTask::output_summary` 对带请求编号的时间线任务默认选 `file_path` 和快照画幅，客户端用 `original=true` 固定预览。续等转码时 `latest_render=true` 只选 `rendered_path` 与 `rendered_aspect`。两者共用任务状态，检查 `last_error`、`output_error` 和实际输出文件，不能只看 `ready`。错误处理见[接入说明](../DEVELOPMENT.md#agent-查询和等待任务)。
-5. **分发**　普通 `publish_task` 生成本地包。`dispatch` 或带分发目标的 `produce` 可以触发真实上传。`distribution::Submit` 核验授权与目标，尝试记录先落盘。重启后标记中断，回执未知时核对记录，禁止自动重发。浏览器测试用项目的本机模拟页和独立配置，详见[分发说明](../DISTRIBUTION.md)。
+5. **分发**　普通 `publish_task` 生成本地包。`dispatch` 或带分发目标的 `produce` 可以触发真实上传。`distribution::Submit` 核对目标、文案与创作声明，尝试记录先落盘。重启后标记中断，回执未知时核对记录，禁止自动重发。浏览器测试用项目的本机模拟页和独立配置，详见[分发说明](../DISTRIBUTION.md)。
 
 ## 常见改动怎样做到各端一致
 

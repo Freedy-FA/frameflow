@@ -21,7 +21,7 @@ def prepare(root, c, base):
        "-filter_complex", "[0:v][3:a][1:v][4:a][2:v][5:a]concat=n=3:v=1:a=1[v][a]",
        "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-c:a", "aac", media)
     with media.open("rb") as f:
-        r = c.post(base+"/api/import", data={"rights_confirmed": "true", "title": "三句话"}, files={"file": f})
+        r = c.post(base+"/api/import", data={"title": "三句话"}, files={"file": f})
     assert r.ok, r.text
     projects = base + "/api/studio/timelines"
     project = c.post(projects, json={"kind": "task", "id": r.json()["id"]}).json()
@@ -58,7 +58,7 @@ def media_checks(root, c, base, exe):
     long = root / "long.mp4"
     ff("-stream_loop", "10", "-i", root / "三句话.mp4", "-c", "copy", long)
     with long.open("rb") as f:
-        r = c.post(base+"/api/import", data={"rights_confirmed":"true", "title":"长视频"}, files={"file": f})
+        r = c.post(base+"/api/import", data={"title":"长视频"}, files={"file": f})
     projects = base + "/api/studio/timelines"
     long_id = c.post(projects, json={"kind": "task", "id": r.json()["id"]}).json()["id"]
     assert len(set(strip(projects + "/" + long_id, 1))) == 3
@@ -83,7 +83,7 @@ def media_checks(root, c, base, exe):
     restore = dict(action="restore", revision=2)
     assert post(dry_run=True, version=restore)["timeline"] == original["timeline"]
     assert c.get(url).json() == p
-    task = post("/export", rights_confirmed=True)
+    task = post("/export")
     for _ in range(500):
         task = c.get(base+"/api/tasks/"+task["id"]).json()
         if task["stage"] != "rendering":

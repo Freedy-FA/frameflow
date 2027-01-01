@@ -31,8 +31,7 @@ def prepare(root, client, base):
 
     def upload(route):
         with rotated.open("rb") as video:
-            r = client.post(base + "/api/" + route, files={"file": video},
-                            data={"rights_confirmed": "true"})
+            r = client.post(base + "/api/" + route, files={"file": video})
         r.raise_for_status()
         return r.json()
 

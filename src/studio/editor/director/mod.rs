@@ -76,9 +76,12 @@ pub(super) struct Request {
     seconds: u32,
     board: Option<Board>,
     shot: Option<usize>,
-    model_consent: bool,
-    approved: bool,
-    rights_confirmed: bool,
+    #[serde(rename = "model_consent")]
+    _legacy_consent: Option<bool>,
+    #[serde(rename = "approved")]
+    _legacy_approved: Option<bool>,
+    #[serde(rename = "rights_confirmed")]
+    _legacy_rights: Option<bool>,
     export: bool,
 }
 impl Default for Request {
@@ -95,9 +98,9 @@ impl Default for Request {
             seconds: 0,
             board: None,
             shot: None,
-            model_consent: false,
-            approved: false,
-            rights_confirmed: false,
+            _legacy_consent: None,
+            _legacy_approved: None,
+            _legacy_rights: None,
             export: true,
         }
     }
@@ -348,7 +351,7 @@ async fn execute(s: &AppState, ed: &Editor, r: &Request) -> Result<Value> {
             return Ok(json!({"styles":styles(),"vocabulary":vocabulary(),
             "fps":30,"max_shots":MAX_CLIPS,"max_frames":LIMIT,
             "plan":{"action":"plan","input":"script","source":"他把一枚硬币抛向空中。她伸手接住了它。","style":"B2","aspect":"vertical"},
-            "usage":"plan → edit board → prompts / preview (shot 1-based) → take or render with approved and rights_confirmed. A: generate one shot or supply material_id. Use model_consent only for agreed remote operations."}));
+            "usage":"plan → edit board → prompts / preview (shot 1-based) → take or render. A: generate one shot or supply material_id. Model operations may incur charges."}));
         }
         "plan" => return Ok(script::plan(s, r).await?.info()),
         _ => {}
@@ -366,10 +369,7 @@ async fn execute(s: &AppState, ed: &Editor, r: &Request) -> Result<Value> {
     }
     if r.action == "generate" {
         let i = index()?;
-        ensure!(
-            board.style.starts_with('A') && r.approved && r.rights_confirmed && r.model_consent,
-            "仅 A 模式支持视频模型，请确认分镜、使用权和模型调用"
-        );
+        ensure!(board.style.starts_with('A'), "仅 A 模式支持视频模型");
         let item = Ai::new(config(s).await?)?
             .generate(
                 &s.config,
@@ -386,12 +386,6 @@ async fn execute(s: &AppState, ed: &Editor, r: &Request) -> Result<Value> {
         matches!(r.action.as_str(), "preview" | "sample" | "take" | "render"),
         "未知导演操作"
     );
-    if !preview {
-        ensure!(
-            r.approved && r.rights_confirmed,
-            "请先审看分镜与样片，确认有权使用本次素材和声音"
-        )
-    }
     let single = if matches!(r.action.as_str(), "render" | "sample") {
         ensure!(r.shot.is_none(), "整片渲染不接受单镜编号");
         None
@@ -411,7 +405,6 @@ async fn execute(s: &AppState, ed: &Editor, r: &Request) -> Result<Value> {
     if let Some(music) = board.music
         && single.is_none()
     {
-        ensure!(r.rights_confirmed, "请先核对配乐使用权");
         ed.cache.resolve(s, Media::Music(music)).await?;
     }
     for &i in &indices {
@@ -431,25 +424,13 @@ async fn execute(s: &AppState, ed: &Editor, r: &Request) -> Result<Value> {
                 i + 1
             );
         }
-        if x.narration.is_some() || x.material_id.is_some() {
-            ensure!(r.rights_confirmed, "请先确认有权使用所选外部素材或录音")
-        }
-        if board.voice == "model"
-            && x.narration.is_none()
-            && !x.line.trim().is_empty()
-            && (preview || !render::reusable(s, board, i).await?)
-        {
-            ensure!(r.model_consent, "请明确允许将台词发送至配音模型");
-        }
     }
     let _permit = ed.encoders.acquire().await.context("渲染已关闭")?;
     let mut studio = render::Studio::default();
     let result = if r.action == "sample" {
-        studio.sample(s, board, &indices, r.model_consent).await
+        studio.sample(s, board, &indices).await
     } else {
-        studio
-            .create(s, board, &indices, preview, r.model_consent)
-            .await
+        studio.create(s, board, &indices, preview).await
     };
     studio.close().await;
     drop(_permit);
@@ -474,7 +455,7 @@ async fn execute(s: &AppState, ed: &Editor, r: &Request) -> Result<Value> {
             Path(p.id),
             Json(Export {
                 revision: p.revision,
-                rights_confirmed: true,
+                _legacy_rights: None,
                 aspect: None,
                 request_id: Some(Uuid::new_v4()),
             }),

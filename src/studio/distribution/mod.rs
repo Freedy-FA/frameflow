@@ -117,8 +117,6 @@ struct Target {
 #[derive(Deserialize)]
 pub(super) struct Submit {
     targets: Vec<Target>,
-    confirm_publish: bool,
-    pub(super) rights_confirmed: bool,
     #[serde(default)]
     mode: Mode,
     #[serde(default)]
@@ -139,10 +137,6 @@ impl Submit {
         if self.targets.is_empty() {
             return Ok(Vec::new());
         }
-        ensure!(
-            self.confirm_publish && self.rights_confirmed,
-            "请确认本次分发的账号和作品授权"
-        );
         ensure!(self.targets.len() <= 16, "每次最多选择 16 个账号");
         let prior = &task.deliveries;
         let mut rows = Vec::new();

@@ -105,21 +105,21 @@ def damaged(entries):
         yield buf.getvalue()
 
 
-def check_relink_permission(c, base, library):
-    # Windows can abort the connection during send() if a local HTTP/1
-    # server closes with a large unread body. The caller should see the
-    # permission error, without importing or even staging the payload.
+def check_invalid_relink(c, base, library):
+    # Read the complete malformed archive and roll back temporary files,
+    # including clients that wait for 100 Continue before streaming.
     path = "/api/studio/edits/relink"
     payload = bytes(4 * 1024 * 1024)
-    for query in ("", "?rights_confirmed=false"):
-        response = c.post(base + path + query, data=payload, timeout=8)
-        assert response.status_code == 400 and "请确认" in response.json()["error"]
-    # A client waiting for permission must not be asked to start the upload.
+    response = c.post(base + path, data=payload, timeout=8)
+    assert response.status_code == 400 and response.json()["error"]
     url = urlsplit(base)
     with socket.create_connection((url.hostname, url.port), timeout=4) as connection:
         connection.sendall((f"POST {path} HTTP/1.1\r\nHost: {url.netloc}\r\nX-Frameflow: studio\r\n"
                             f"Content-Length: {len(payload)}\r\nExpect: 100-continue\r\n\r\n").encode())
         with connection.makefile("rb") as response:
+            assert response.readline().split()[1] == b"100"
+            assert response.readline() == b"\r\n"
+            connection.sendall(payload)
             assert response.readline().split()[1] == b"400"
     assert not list(library.glob("relink-*"))
     assert not list((library / "materials").iterdir())
@@ -158,20 +158,19 @@ def run(exe, root):
         assert plan["source_count"] == 1 and plan["cut_revision"] == 1
         assert plan["revision"] == 4 and plan["dry_run"] and info["dry_run"]
         assert not list(root.glob("*.zip"))
-        for extra in [{}, dict(rights_confirmed=False), dict(dry_run=True, rights_confirmed=True),
-                      dict(rights_confirmed=True, saved_revision=None)]:
+        mcp("pack_timeline", **key, error="invalid_arguments")
+        for extra in [dict(dry_run=True), dict(saved_revision=None)]:
             mcp("pack_timeline", **key, output=str(current), error="invalid_arguments", **extra)
-        cli("pack", pid, 4, "--output", current, error="invalid_arguments")
-        cli("pack", pid, 3, "--rights-confirmed", "--output", current, error="conflict")
+        cli("pack", pid, 3, "--output", current, error="conflict")
         cli("pack", pid, 4, "--saved-revision", 2, "--dry-run", error="invalid_request")
-        for body, status in [(dict(), 400), (dict(rights_confirmed=True, saved_revision=None), 422),
+        for body, status in [(dict(saved_revision=None), 422),
                              (dict(dry_run=True, ops=[]), 422)]:
             assert c.post(url + "/pack", json=dict(revision=4, **body)).status_code == status
         assert not current.exists()
-        result = mcp("pack_timeline", **key, output=str(current), rights_confirmed=True)
+        result = mcp("pack_timeline", **key, output=str(current))
         assert result["bytes"] == current.stat().st_size and result["cut_revision"] == 4
-        cli("pack", pid, 4, "--output", current, "--rights-confirmed", error="invalid_arguments")
-        result = cli("pack", pid, 4, "--saved-revision", 1, "--output", saved, "--rights-confirmed")
+        cli("pack", pid, 4, "--output", current, error="invalid_arguments")
+        result = cli("pack", pid, 4, "--saved-revision", 1, "--output", saved)
         assert result["revision"] == 4 and result["cut_revision"] == 1
         entries = inspect(current, live, 4, info)
         inspect(saved, old, 1, plan)
@@ -210,7 +209,7 @@ def run(exe, root):
         thread.start()
         try:
             files = set(root.iterdir())
-            # The source list is used to decide whether to authorize a full
+            # The source list is used to preview the contents of a full
             # media export. A successful response for another cut is unusable.
             for report in [
                 plan, dict(info, id=str(uuid4())), dict(info, revision=3),
@@ -234,8 +233,7 @@ def run(exe, root):
             assert set(root.iterdir()) == files
             for source, expected in [(saved, pid), (current, str(uuid4())), (bad, pid)]:
                 relay.payload = source.read_bytes()
-                cli("pack", expected, 4, "--output", root / "错误版本.zip",
-                    "--rights-confirmed", error="invalid_response")
+                cli("pack", expected, 4, "--output", root / "错误版本.zip", error="invalid_response")
                 assert set(root.iterdir()) == files
         finally:
             relay.shutdown()
@@ -244,17 +242,17 @@ def run(exe, root):
     with server(exe, root, "./received") as (c, base):
         api = base + "/api/studio/"
         timelines = api + "timelines"
-        check_relink_permission(c, base, root / "received")
-        mcp("relink_timeline", file=str(saved), rights_confirmed=False, error="invalid_arguments")
-        cli("relink", current, error="invalid_arguments")
+        check_invalid_relink(c, base, root / "received")
+        mcp("relink_timeline", file=str(saved), dry_run="yes", error="invalid_arguments")
+        cli("relink", root / "bad.txt", error="invalid_arguments")
         for data in [current.read_bytes()[:-100], *damaged(entries)]:
-            r = c.post(api + "edits/relink?rights_confirmed=true", data=data, timeout=30)
+            r = c.post(api + "edits/relink", data=data, timeout=30)
             assert r.status_code == 400, r.text[:300]
             assert not list((root / "received").glob("relink-*"))
         assert c.get(timelines).json() == [] and not list((root / "received/music").glob("*"))
         assert c.get(base + "/api/materials").json()["items"] == []
-        one = mcp("relink_timeline", file=str(current), rights_confirmed=True)
-        two = cli("relink", saved, "--rights-confirmed")
+        one = mcp("relink_timeline", file=str(current))
+        two = cli("relink", saved)
         assert len({pid, one["id"], two["id"]}) == 3
         for summary, cut in [(one, live), (two, old)]:
             target = timelines + "/" + summary["id"]

@@ -332,7 +332,8 @@ pub struct PublishManifest {
     pub description: String,
     pub tags: Vec<String>,
     pub creative_statement: String,
-    pub rights_confirmed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rights_confirmed: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -365,7 +366,6 @@ pub struct MetadataRequest {
 #[derive(Debug, Deserialize)]
 pub struct PublishRequest {
     pub platforms: Vec<String>,
-    pub rights_confirmed: bool,
     pub creative_statement: Option<String>,
     pub metadata: Option<MetadataRequest>,
     pub expected_updated_at: Option<DateTime<Utc>>,

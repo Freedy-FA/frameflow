@@ -1,4 +1,4 @@
-"""Check the director catalog, local planning, CLI round-trip and consent gates."""
+"""Check the director catalog, local planning, CLI round-trip and model configuration."""
 
 import json
 import os
@@ -38,7 +38,6 @@ def exercise(exe, root):
             "language": "zh",
             "planner": "local",
             "seconds": 0,
-            "model_consent": False,
         }
         path = Path(root) / "director-plan.json"
         path.write_text(json.dumps(request, ensure_ascii=False), encoding="utf-8")
@@ -74,11 +73,10 @@ def exercise(exe, root):
                 "aspect": "vertical",
                 "language": "zh",
                 "planner": "model",
-                "model_consent": False,
             },
         )
-        assert denied.status_code == 400 and "允许" in denied.json()["error"]
-        print("PASS: director catalog, 25 styles, CLI plans, prompt export and model consent gate")
+        assert denied.status_code == 400 and "接口地址" in denied.json()["error"]
+        print("PASS: director catalog, 25 styles, CLI plans, prompt export and missing model settings")
 
 
 if __name__ == "__main__":

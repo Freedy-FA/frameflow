@@ -131,17 +131,10 @@ async fn file(
     Ok(response)
 }
 
-fn rights(confirmed: bool) -> Result<(), ApiError> {
-    confirmed
-        .then_some(())
-        .ok_or_else(|| bad("请先核对来源和许可，确认有权使用这些素材"))
-}
-
 async fn upload(
     State(state): State<AppState>,
     mut form: Multipart,
 ) -> Result<Json<Material>, ApiError> {
-    let mut confirmed = false;
     let mut credit = String::new();
     let mut upload = None;
     let cfg = &state.config;
@@ -151,7 +144,7 @@ async fn upload(
         .map_err(|_| bad("请检查文件大小和格式"))?
     {
         match field.name().unwrap_or_default() {
-            "rights_confirmed" => confirmed = field.text().await.unwrap_or_default() == "true",
+            "rights_confirmed" => {} // Older clients include this multipart field.
             "credit" => {
                 credit = field
                     .text()
@@ -202,7 +195,6 @@ async fn upload(
             _ => return Err(bad("每次请求仅支持一个素材文件")),
         }
     }
-    rights(confirmed)?;
     let (pending, name) = upload.ok_or_else(|| bad("请选择素材"))?;
     pending
         .finish(cfg, name, credit, None)
@@ -235,7 +227,6 @@ async fn search(
 #[derive(Deserialize)]
 struct ImportStock {
     id: Uuid,
-    rights_confirmed: bool,
 }
 
 async fn import_stock(
@@ -243,7 +234,6 @@ async fn import_stock(
     Extension(cache): Extension<stock::Results>,
     Json(input): Json<ImportStock>,
 ) -> Result<Json<Material>, ApiError> {
-    rights(input.rights_confirmed)?;
     let hit = cache
         .lookup(input.id)
         .await
@@ -311,7 +301,6 @@ async fn suggest(
 struct Create {
     expected_updated_at: chrono::DateTime<chrono::Utc>,
     aspect: String,
-    rights_confirmed: bool,
 }
 
 async fn create(
@@ -319,7 +308,6 @@ async fn create(
     Path(id): Path<String>,
     Json(input): Json<Create>,
 ) -> Result<Json<VideoTask>, ApiError> {
-    rights(input.rights_confirmed)?;
     let task = editable_task(&state, &id).await?;
     check_revision(&task, Some(input.expected_updated_at))?;
     let mut library = items(&state).await?;

@@ -25,7 +25,7 @@ def exercise(exe, model, movie, output):
         with server(exe, root) as (c, base):
             timelines = base + "/api/studio/timelines"
             with movie.open("rb") as stream:
-                task = c.post(base+"/api/import", data={"rights_confirmed": "true", "title": "海岬的一天 · 口播"},
+                task = c.post(base+"/api/import", data={"title": "海岬的一天 · 口播"},
                               files={"file": stream}).json()
             p = c.post(timelines, json={"kind": "task", "id": task["id"]}).json()
             url = timelines+"/"+p["id"]

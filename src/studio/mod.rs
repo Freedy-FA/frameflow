@@ -235,14 +235,8 @@ struct Style {
     transcribe: bool,
     #[serde(default)]
     listen: bool,
-    consent: bool,
 }
 async fn style(State(s): State<AppState>, Json(r): Json<Style>) -> Answer<ai::Report> {
-    if !r.consent {
-        return Err(Error(anyhow::anyhow!(
-            "请先确认有权分析并发送所选参考片的样本"
-        )));
-    }
     Ok(Json(
         Ai::new(config(&s).await?)?
             .analyze(&s, &r.references, r.transcribe, r.listen)
@@ -252,13 +246,9 @@ async fn style(State(s): State<AppState>, Json(r): Json<Style>) -> Answer<ai::Re
 #[derive(Deserialize)]
 struct Combine {
     groups: Vec<ai::Report>,
-    consent: bool,
 }
 
 async fn combine(State(s): State<AppState>, Json(r): Json<Combine>) -> Answer<ai::Report> {
-    if !r.consent {
-        return Err(Error(anyhow::anyhow!("请先确认向模型发送风格分析结果")));
-    }
     Ok(Json(Ai::new(config(&s).await?)?.combine(r.groups).await?))
 }
 
@@ -372,7 +362,6 @@ struct Create {
 }
 
 async fn start(s: &AppState, r: Create, cfg: &Settings) -> Result<(VideoTask, materials::Library)> {
-    ensure!(r.submit.rights_confirmed, "请确认有权使用所选素材");
     let mut p = r.production;
     if let Some(trend) = &p.trend {
         trend.validate()?;

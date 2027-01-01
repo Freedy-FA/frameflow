@@ -37,7 +37,6 @@ async function openMaterials(initial, onSave, onCreate) {
   const results = $("#material-results");
   const keyword = $("#shot-keyword");
   const source = $("#stock-source");
-  const rights = $("#material-rights");
   const format = $("#cut-aspect");
   const editorBase = `/api/tasks/${encodeURIComponent(task.id)}`;
   const post = (path, data) => api(path, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(data)});
@@ -207,12 +206,6 @@ async function openMaterials(initial, onSave, onCreate) {
       updateProgress();
     }
   }
-  function checkRights() {
-    if (rights.checked) return true;
-    status("请先核对素材来源和许可，并勾选下方确认框。",true);
-    rights.focus();
-    return false;
-  }
   function plan() {
     return {expected_updated_at:task.updated_at, choices};
   }
@@ -256,17 +249,15 @@ async function openMaterials(initial, onSave, onCreate) {
   keyword.onkeydown = event => {
     if (event.key === "Enter" && !event.isComposing && tab === "stock") $('[data-do="search"]').click();
   };
-  $("#material-files").onclick = event => { if (!checkRights()) event.preventDefault(); };
   $("#material-files").onchange = event => {
     const files = [...event.target.files];
     event.target.value = "";
-    if (!files.length || !checkRights()) return;
+    if (!files.length) return;
     run("正在导入素材…", async () => {
       const errors = [];
       for (const [i,file] of files.entries()) {
         status(`正在导入 ${i+1} / ${files.length} · ${file.name}`);
         const form = new FormData();
-        form.append("rights_confirmed","true");
         form.append("credit",$("#material-credit").value);
         form.append("file",file);
         try {
@@ -329,25 +320,24 @@ async function openMaterials(initial, onSave, onCreate) {
         status(`找到 ${hits.length} 项。请核对来源与使用条件。`);
       });
     }
-    if (action === "download" && checkRights()) return run("正在下载并检查素材…", async () => {
+    if (action === "download") return run("正在下载并检查素材…", async () => {
       const hit = hits.find(h => h.id === id);
       const existing = [...items.values()].find(m => m.source_url === hit.source_url);
-      const item = existing || await post("/api/stock/import",{id,rights_confirmed:true});
+      const item = existing || await post("/api/stock/import",{id});
       items.set(item.id,item);
       tab = "library";
       if (enough(item)) select(item);
       else { show(); status("已入库，但实际时长不足，请为这个镜头另选素材。",true); }
     });
     if (action === "save") return run("正在保存…",save);
-    if (action === "create" && checkRights()) return run("正在创建粗剪任务…",async () => {
+    if (action === "create") return run("正在创建粗剪任务…",async () => {
       if (dirty) await save();
-      const child = await post(editorBase + "/montage",{expected_updated_at:task.updated_at,rights_confirmed:true,aspect:format.value});
+      const child = await post(editorBase + "/montage",{expected_updated_at:task.updated_at,aspect:format.value});
       dialog.close();
       await onCreate(child);
     });
   };
   $("#material-title").textContent = `${task.title} · ${shots.length} 个镜头 · ${time(task.analysis.duration_seconds)}`;
-  rights.checked = false;
   source.value = "commons_video";
   $("#material-credit").value = "";
   const ratio = task.analysis.width / task.analysis.height;

@@ -51,7 +51,8 @@ if __name__ == "__main__":
         packs = subprocess.check_output([binary, "skill-materials", "--help"], cwd=root, timeout=10)
         assert b"stickman" in packs and b"coast" in packs
         audio = subprocess.check_output([binary, "import-audio", "--help"], cwd=root, timeout=10)
-        assert all(option in audio for option in (b"--kind", b"narration", b"music", b"--rights-confirmed"))
+        assert all(option in audio for option in (b"--kind", b"narration", b"music"))
+        assert b"--rights-confirmed" not in audio
         timeline = subprocess.check_output([binary, "timeline", "--help"], cwd=root, timeout=10)
         assert all(command in timeline for command in (b"suggest", b"compare-trials", b"handoff"))
         check(binary, root, [], {}, "data")

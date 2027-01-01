@@ -114,7 +114,7 @@ async fn account_registry_and_resolution_guards() -> Result<()> {
     let registry = fs::read_to_string(root.join("publish-accounts.json")).await?;
     assert!(!registry.contains("token") && !registry.contains("cookie"));
     let target = json!({"platform":"douyin","label":"测试","account_id":a["id"]});
-    let body = json!({"targets":[target],"rights_confirmed":true,"confirm_publish":true});
+    let body = json!({"targets":[target]});
     let ok: Submit = serde_json::from_value(body.clone())?;
     let mut task = VideoTask::new(Stage::Imported, "标题".into());
     let mut rows = ok.validate(&s, &task).await?;
@@ -431,8 +431,8 @@ async fn queued_browser_flow(s: &AppState, task: VideoTask, fixture: &str) -> Re
     targets[0]["title"] = json!("本机试片");
     let task = s.store.save(task).await?;
     let id = &task.id;
-    let req = json!({"mode":"assist","targets":targets,"confirm_publish":true,
-        "rights_confirmed":true,"expected_updated_at":task.updated_at});
+    let req = json!({"mode":"assist","targets":targets,
+        "expected_updated_at":task.updated_at});
     let queued: VideoTask = post(&format!("{id}/dispatch"), req.clone())
         .await?
         .error_for_status()?

@@ -186,7 +186,7 @@ def exercise(root, exe):
         assert mismatch["a"]["trial"]["compatible"] and not mismatch["b"]["trial"]["compatible"]
         assert c.post(url,json=dict(revision=rev,ops=plan["ops"])).status_code==409
         assert c.get(url).json()==p
-        task = c.post(url+"/export",json=dict(revision=p["revision"],rights_confirmed=True)).json()
+        task = c.post(url+"/export",json=dict(revision=p["revision"])).json()
         for _ in range(400):
             task = c.get(base+"/api/tasks/"+task["id"]).json()
             if task["stage"]!="rendering":

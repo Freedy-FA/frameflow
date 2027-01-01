@@ -105,7 +105,7 @@ def exercise(browser, client, binary, url, output):
         assert "13.5 秒" in at("#st-body h3").first.inner_text()
         assert not client.get(url+"/api/tasks").json()
         assert not at("[data-bind=voice]").is_checked()
-        assert not at("#st-final-rights").is_checked()
+        assert not at("#st-final-rights").count()
         assert not errors, errors
         print("PASS: two separate servers, Markdown review, multiline text, same-name copies, invalid format, sample reuse and two playable coastal cuts")
     except Exception:

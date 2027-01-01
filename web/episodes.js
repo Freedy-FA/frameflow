@@ -69,13 +69,12 @@ function createEpisodeTools({studio,request,stop,activate,url,aspect,styles,look
           <option value="continuous">连续口播，稍后手动切分</option>
         </select></label>
         <details id="ep-save-start" hidden><summary>把这套剪法存为常用起点</summary>
-          <small>保存所选版本、画幅、正文剪法、片头尾段数和沿用选项。下次仍需核对片头尾原声。本期文件、标题和授权不会保存到起点。</small>
+          <small>保存所选版本、画幅、正文剪法、片头尾段数和沿用选项。下次仍需核对片头尾原声。本期文件和标题不会保存到起点。</small>
           <div class="st-row"><input id="ep-start-name" maxlength="60" aria-label="常用起点名称" placeholder="例如　每周测评 · 方形">
           <button type="button" class="mini-button" id="ep-pin">保存起点</button></div>
         </details>
         <div class="st-row"><small>视频、录音或 SRT 至少选一项。字幕从本期正文起算，片头自动顺延。</small>
           <button type="button" id="ep-reset" class="text-button">清空本期素材</button></div>
-        <label class="st-check" id="ep-rights-row" hidden><input type="checkbox" id="ep-rights">我有权将所选文件导入本机工作台并用于剪辑。</label>
         <small>${esc(capabilities(c))}</small></section>
         <div id="ep-summary" tabindex="-1" hidden></div>
         <footer class="st-row"><small id="ep-info">核对时将所选音视频和图片导入本机，暂不建工程。</small>
@@ -93,7 +92,6 @@ function createEpisodeTools({studio,request,stop,activate,url,aspect,styles,look
         result.hidden=true;payload=null;submit.textContent="核对本期内容 →";
         form.classList.remove("ep-checking");$("#ep-back").hidden=true;
         $("#ep-info").textContent=initialInfo;
-        $("#ep-rights-row").hidden=!file("#ep-upload")&&!file("#ep-audio")&&!file("#ep-srt");
         say("");
       };
       $("#ep-back").onclick=()=>{
@@ -248,22 +246,20 @@ function createEpisodeTools({studio,request,stop,activate,url,aspect,styles,look
         if(e.target.matches("#ep-aspect,#ep-pacing,#ep-intro,#ep-outro,#ep-style,#ep-terms,#ep-guide"))detach();
         if(e.target.id==="ep-video"){$("#ep-upload").value="";invalidate();}
         if(e.target.id==="ep-upload"&&file("#ep-upload"))$("#ep-video").value="";
-        if(e.target.type==="file")$("#ep-rights").checked=false;
       };
       $("#ep-reset").onclick=()=>{
         form.querySelectorAll("input[type=file],#ep-video").forEach(el=>el.value="");
-        $("#ep-rights").checked=false;invalidate();
+        invalidate();
       };
       async function upload(f,audio=false){
         if(uploads.has(f))return uploads.get(f);
         say("正在导入 "+f.name+"…");
-        const body=new FormData();body.append("file",f);body.append("rights_confirmed","true");
+        const body=new FormData();body.append("file",f);
         const item=audio?await studio(apiPath+"narration",body):await api("/api/materials",{method:"POST",body});
         uploads.set(f,item.id);return item.id;
       }
       async function collect(){
         const s=file("#ep-srt"),v=file("#ep-upload"),a=file("#ep-audio");
-        if((s||v||a)&&!$("#ep-rights").checked)throw Error("请确认所选素材的使用授权。");
         if(!(s||v||a||$("#ep-video").value))throw Error("请先选择口播视频、录音或 SRT。");
         if(!$("#ep-title").value.trim())throw Error("请填写本期标题。");
         if($("#ep-pacing").value==="sentences"&&!s)throw Error("一句一镜需要本期 SRT，请导入字幕或更换剪法。");

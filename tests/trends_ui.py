@@ -230,9 +230,8 @@ def video_search(browser, client, url, output):
         at("#tr-player iframe").wait_for(state="detached")
         at("#tr-dy-results [data-tr=use-work]").click()
         at("#tr-mobile[open]").wait_for()
-        assert at("#tr-links").input_value() == work and not at("#tr-rights").is_checked()
+        assert at("#tr-links").input_value() == work and not at("#tr-rights").count()
         at("#tr-links").fill("")
-        at("#tr-rights").check()
         at("[data-tr=same-topic]").click()
         at("#tr-dy-source").select_option("links")
         at("#tr-dy-links").fill(work + "\n" + work)
@@ -240,7 +239,7 @@ def video_search(browser, client, url, output):
         at("#tr-dy-results [data-tr=use-work]").click()
         assert queries[-1] == dict(source="links", urls=[work], days=7, sort="latest")
         at("[data-tr=quit-search]").click()
-        assert at("#tr-links").input_value() == work and not at("#tr-rights").is_checked()
+        assert at("#tr-links").input_value() == work and not at("#tr-rights").count()
         at("#tr-mobile [data-tr=close]").click()
         at(".tr-tools [data-tr=lookup]").click()
         at("#tr-dy-source").select_option("public")
@@ -249,7 +248,7 @@ def video_search(browser, client, url, output):
         at("#tr-dy-status").filter(has_text="额度").wait_for()
         assert at("#tr-dy-results article").count() == 0
         assert not errors and not client.get(url + "/api/tasks").json(), errors
-        print("PASS: Douyin search, source selection, inline player, mobile selection, consent reset and rate limit")
+        print("PASS: Douyin search, source selection, inline player, mobile selection, direct import and rate limit")
     finally:
         page.close()
 
@@ -393,7 +392,7 @@ def exercise(browser, root, client, url, output):
         page.once("dialog", lambda d: d.accept())
         click("reference")
         assert at("#st-body [data-bind=links]").input_value() == "https://www.douyin.com/video/7471234567890123456"
-        assert not at("[data-bind=rights]").is_checked()
+        assert not at("[data-bind=rights]").count()
         assert client.get(path).json()["data"]["notes"] == "先核对财报日期"
         assert not client.get(url + "/api/tasks").json()
         at("#st-body a[href='#trends']").click()
@@ -415,16 +414,13 @@ def exercise(browser, root, client, url, output):
         assert at("#tr-title").input_value() == "芯片的工作原理"
         assert at("#tr-files").input_value().endswith("reference.mp4")
         print("PASS: new entry windows and retained editor after a board refresh")
-        click("measure")
-        assert "确认" in at(".tr-message").inner_text()
-        assert not client.get(url + "/api/tasks").json()
-        at("#tr-rights").check()
+        assert not at("#tr-rights").count()
         page.once("dialog", lambda d: d.accept())
         click("measure")
         dialog = at("#st-rule-editor")
         dialog.wait_for(timeout=45000)
         ready()
-        assert not at("[data-bind=rights]").is_checked()
+        assert not at("[data-bind=rights]").count()
         assert at("#st-timing").input_value()
         dialog.locator("[name=name]").fill("三段讲解")
         dialog.locator("[type=submit]").click()
@@ -432,11 +428,9 @@ def exercise(browser, root, client, url, output):
         assert at("[data-bind=topic]").input_value() == "芯片的工作原理"
         at("#st-body [data-st=quick]").click()
         ready()
-        at("[data-bind=uploadRights]").check()
         at("[data-upload=batch]").set_input_files(root / "replacement.mp4")
         at("[data-scene=start]").first.wait_for()
         ready()
-        at("#st-final-rights").check()
         at("[data-st=produce]").click()
         at(".st-finish video").wait_for(timeout=60000)
         ready()
@@ -448,11 +442,11 @@ def exercise(browser, root, client, url, output):
         ff("-xerror", "-i", root / task["file_path"], "-f", "null", "-")
         at("#st-body [data-st=send]").click()
         assert at("#st-send [data-mode]").input_value() == "assist"
-        assert not at("#st-send [data-approve]").is_checked()
+        assert not at("#st-send [data-approve]").count()
         assert task["title"] in at("#st-send").inner_text()
         at("#st-send [data-close]").click()
         assert not errors, errors
-        print("PASS: protected draft, canonical reference, consent, study, measured Skill, render, decode and distribution dialog")
+        print("PASS: protected draft, canonical reference, study, measured Skill, render, decode and distribution dialog")
     except Exception:
         print("Status", at("#st-status").text_content(), errors, page.url)
         if output:

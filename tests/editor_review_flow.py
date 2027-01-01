@@ -185,7 +185,7 @@ def run(exe, root, c, base):
     assert cli("redo", pid, 7)["timeline"] == cut["timeline"]
     assert cli("show", pid, "--review-id", ref["id"])["items"][0]["resolved"]
     assert cli("show", pid, "--review-number", 1)["items"][0]["id"] == ref["id"]
-    task = cli("export", pid, 8, "--rights-confirmed", "--wait")
+    task = cli("export", pid, 8, "--wait")
     assert task["stage"] == "ready", task
     check(Path(task["output_path"]), 120, (1920, 1080))
     package = root / "handoff.zip"

@@ -87,13 +87,12 @@ async fn local(work: &Path, line: &str, lang: &str) -> Result<PathBuf> {
     Ok(work.join(file))
 }
 
-async fn speech(s: &AppState, b: &Board, x: &Shot, work: &Path, consent: bool) -> Result<Vec<f32>> {
+async fn speech(s: &AppState, b: &Board, x: &Shot, work: &Path) -> Result<Vec<f32>> {
     let source = if let Some(id) = x.narration {
         s.config.data_dir.join("music").join(format!("{id}.m4a"))
     } else if b.voice == "off" || x.line.trim().is_empty() {
         return Ok(vec![]);
     } else if b.voice == "model" {
-        ensure!(consent, "请核对本镜配音授权");
         let path = work.join("speech.mp3");
         fs::write(&path, Ai::new(config(s).await?)?.speak(&x.line).await?).await?;
         path
@@ -180,14 +179,8 @@ pub(super) struct Track {
     pub mouth: Vec<u8>,
     pub spoken: Option<(u32, u32)>,
 }
-pub(super) async fn mix(
-    s: &AppState,
-    b: &Board,
-    x: &Shot,
-    work: &Path,
-    consent: bool,
-) -> Result<Track> {
-    let speech = speech(s, b, x, work, consent).await?;
+pub(super) async fn mix(s: &AppState, b: &Board, x: &Shot, work: &Path) -> Result<Track> {
+    let speech = speech(s, b, x, work).await?;
     let voiced = speech.len().div_ceil(STEP) as u32;
     let frames = if voiced == 0 {
         x.frames

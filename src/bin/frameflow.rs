@@ -28,6 +28,14 @@ struct Cli {
     #[arg(long, global = true)]
     json_errors: bool,
 
+    // Accept old command lines without advertising or forwarding retired flags.
+    #[arg(long = "rights-confirmed", global = true, hide = true)]
+    _legacy_rights: bool,
+    #[arg(long = "model-consent", global = true, hide = true)]
+    _legacy_model: bool,
+    #[arg(long = "confirm-publish", global = true, hide = true)]
+    _legacy_publish: bool,
+
     #[command(subcommand)]
     command: Option<Action>,
 }
@@ -124,19 +132,16 @@ enum Command {
     },
     /// Stickman director. Omit FILE for the catalog. Read a UTF-8 JSON request from FILE or -.
     Director { file: Option<PathBuf> },
-    /// Describe previously analyzed videos and suggest a reusable video skill.
+    /// Send samples to the configured model and suggest a reusable skill. Use --local for offline timing.
     Study {
         #[arg(required = true, num_args = 1..=24)]
         references: Vec<String>,
         /// Only measure timing locally. Never send reference samples.
-        #[arg(long, conflicts_with_all = ["model_consent","transcribe","listen"])]
+        #[arg(long, conflicts_with_all = ["transcribe","listen"])]
         local: bool,
         /// Choose a measured timing source. Markers retain shot-relative offsets.
         #[arg(long, requires = "local", value_parser = ["auto","timeline","visual","markers"])]
         source: Option<String>,
-        /// Authorize sending reference samples to the configured models.
-        #[arg(long)]
-        model_consent: bool,
         #[arg(long)]
         transcribe: bool,
         #[arg(long)]
@@ -152,14 +157,12 @@ enum Command {
         #[arg(long)]
         aspect: Option<Aspect>,
     },
-    /// Create a storyboard from a local video skill and a fresh topic.
+    /// Create a storyboard from a local video skill and topic using the configured model.
     PlanWithSkill {
         id: String,
         topic: String,
         #[arg(long, default_value = "")]
         notes: String,
-        #[arg(long)]
-        model_consent: bool,
     },
     /// Read one task by ID.
     Get {
@@ -195,18 +198,12 @@ enum Command {
         /// Source or attribution text to retain with the material.
         #[arg(long)]
         credit: Option<String>,
-        /// Confirm that you own this material or have permission to use it.
-        #[arg(long)]
-        rights_confirmed: bool,
     },
     /// Import local audio and return duration and ops for timeline apply --dry-run. No project edits.
     ImportAudio {
         file: PathBuf,
         #[command(flatten)]
         options: client::AudioOptions,
-        /// Confirm permission to import and edit this audio.
-        #[arg(long)]
-        rights_confirmed: bool,
     },
     /// Resolve and import a public Douyin video link.
     Resolve { link: String },
@@ -249,7 +246,7 @@ enum Command {
     },
     /// Cancel one waiting job. Does not stop uploads already in progress.
     CancelDelivery { id: uuid::Uuid, job: uuid::Uuid },
-    /// Upload the saved task revision to selected accounts. Requires both approvals.
+    /// Upload the saved task revision to selected accounts.
     Dispatch {
         id: uuid::Uuid,
         #[arg(long = "account", required = true)]
@@ -264,11 +261,6 @@ enum Command {
         mode: String,
         #[arg(long,value_parser=["ai_generated","none"],default_value="ai_generated")]
         creative_statement: String,
-        #[arg(long)]
-        rights_confirmed: bool,
-        /// Authorize this transfer and the selected final action.
-        #[arg(long)]
-        confirm_publish: bool,
     },
     /// Read back pending results from open creator pages without resubmitting.
     Receipts { id: uuid::Uuid },
@@ -502,9 +494,6 @@ enum Timeline {
         /// New .zip path. Never overwrites.
         #[arg(long, required_unless_present = "dry_run")]
         output: Option<PathBuf>,
-        /// Permission to include complete originals, even unused footage and hidden tracks.
-        #[arg(long)]
-        rights_confirmed: bool,
     },
     /// Import a project or single-aspect source ZIP into the configured library as a new timeline.
     Relink {
@@ -512,8 +501,6 @@ enum Timeline {
         /// Check the ZIP locally. No running service, upload or new project.
         #[arg(long)]
         dry_run: bool,
-        #[arg(long)]
-        rights_confirmed: bool,
     },
     /// Save an export's frozen subtitles or a ZIP of up to three original exports. No upload.
     Handoff {
@@ -536,8 +523,6 @@ enum Timeline {
         request_id: Option<uuid::Uuid>,
         #[command(flatten)]
         wait: WaitArgs,
-        #[arg(long)]
-        rights_confirmed: bool,
     },
 }
 
@@ -711,9 +696,9 @@ impl Timeline {
                     .edit_timeline(id, json!({"revision":revision,"history":"redo"}))
                     .await
             }
-            Self::Pack { id, revision, saved_revision, dry_run, output, rights_confirmed } =>
-                client.pack_timeline(id, revision, saved_revision, dry_run, output.as_deref(), rights_confirmed).await,
-            Self::Relink { file, dry_run, rights_confirmed } => client.relink_timeline(&file, dry_run, rights_confirmed).await,
+            Self::Pack { id, revision, saved_revision, dry_run, output } =>
+                client.pack_timeline(id, revision, saved_revision, dry_run, output.as_deref()).await,
+            Self::Relink { file, dry_run } => client.relink_timeline(&file, dry_run).await,
             Self::Handoff { tasks, output } => client.save_handoff(&tasks, &output).await,
             Self::Export {
                 id,
@@ -721,9 +706,7 @@ impl Timeline {
                 aspect,
                 request_id,
                 wait,
-                rights_confirmed,
             } => {
-                require_rights(rights_confirmed)?;
                 let task = client.export_timeline(id, revision, aspect.map(Aspect::as_str), request_id).await?;
                 client.maybe_wait(task, wait.seconds(), false).await
             }
@@ -740,9 +723,6 @@ struct ImportArgs {
     description: String,
     #[arg(long = "tag")]
     tags: Vec<String>,
-    /// Confirm that you own this content or have permission to process it.
-    #[arg(long)]
-    rights_confirmed: bool,
 }
 
 #[derive(Debug, Args)]
@@ -753,9 +733,6 @@ struct PublishArgs {
     platforms: Vec<String>,
     #[arg(long, default_value = "none")]
     creative_statement: String,
-    /// Confirm that you have rights to publish this video on the selected platforms.
-    #[arg(long)]
-    rights_confirmed: bool,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -861,8 +838,6 @@ async fn run(cli: Cli) -> Result<()> {
             expected_updated_at,
             mode,
             creative_statement,
-            rights_confirmed,
-            confirm_publish,
         } => {
             let copies = copies
                 .as_deref()
@@ -873,8 +848,7 @@ async fn run(cli: Cli) -> Result<()> {
                     id,
                     json!({
                         "accounts":accounts,"copies":copies,"expected_updated_at":expected_updated_at,"mode":mode,
-                        "creative_statement":creative_statement,"rights_confirmed":rights_confirmed,
-                        "confirm_publish":confirm_publish
+                        "creative_statement":creative_statement
                     }),
                 )
                 .await?
@@ -883,14 +857,13 @@ async fn run(cli: Cli) -> Result<()> {
             references,
             local,
             source,
-            model_consent,
             transcribe,
             listen,
         } => {
             if local {
                 client.measure_videos(&references,source.as_deref().unwrap_or("auto")).await?
             } else {
-                client.study_videos(&references, model_consent, transcribe, listen).await?
+                client.study_videos(&references, transcribe, listen).await?
             }
         }
         Command::SaveSkill {
@@ -910,26 +883,22 @@ async fn run(cli: Cli) -> Result<()> {
             id,
             topic,
             notes,
-            model_consent,
         } => {
             client
-                .plan_with_skill(&id, &topic, &notes, model_consent)
+                .plan_with_skill(&id, &topic, &notes)
                 .await?
         }
         Command::Get { id, summary: false } => client.get(&format!("/api/tasks/{id}")).await?,
         Command::Get { id, summary: true } => client.task_status(id.parse()?, 0, false).await?,
         Command::Wait { id, timeout_seconds, latest_render } => client.wait_task(id, timeout_seconds, latest_render).await?,
         Command::Materials { query, limit, offset } => client.materials(query.as_deref(), limit, offset).await?,
-        Command::ImportMaterial { file, credit, rights_confirmed } => {
-            require_rights(rights_confirmed)?;
+        Command::ImportMaterial { file, credit } => {
             client.import_material(&file, credit.as_deref()).await?
         }
-        Command::ImportAudio { file, options, rights_confirmed } => {
-            require_rights(rights_confirmed)?;
+        Command::ImportAudio { file, options } => {
             client.import_audio(&file, options).await?
         }
         Command::Import(args) => {
-            require_rights(args.rights_confirmed)?;
             client
                 .import_video(
                     &args.file,
@@ -982,13 +951,11 @@ async fn run(cli: Cli) -> Result<()> {
             client.maybe_wait(task, wait.seconds(), true).await?
         }
         Command::Publish(args) => {
-            require_rights(args.rights_confirmed)?;
             client
                 .post(
                     &format!("/api/tasks/{}/publish", args.id),
                     json!({
                         "platforms": args.platforms,
-                        "rights_confirmed": true,
                         "creative_statement": args.creative_statement,
                     }),
                 )
@@ -996,12 +963,5 @@ async fn run(cli: Cli) -> Result<()> {
         }
     };
     println!("{}", serde_json::to_string_pretty(&result)?);
-    Ok(())
-}
-
-fn require_rights(confirmed: bool) -> Result<()> {
-    if !confirmed {
-        bail!("pass --rights-confirmed to confirm the content rights");
-    }
     Ok(())
 }

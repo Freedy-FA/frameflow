@@ -29,7 +29,7 @@ def footage(root, c, base):
             args.extend(["-f", "lavfi", "-i", "sine=f=1200:d=0.6:r=48000", "-c:v", "libx264", "-c:a", "aac"])
         ff(*args, root/name)
         with (root/name).open("rb") as f:
-            r = c.post(base+"/api/materials", data={"rights_confirmed":"true"}, files={"file":f}, timeout=60)
+            r = c.post(base+"/api/materials", files={"file":f}, timeout=60)
         assert r.ok, r.text
         sources.append({"material":r.json()["id"]})
     return sources
@@ -118,7 +118,7 @@ def run(root, c, base, exe):
     propose(status=400, lines=[2], sources=[pool[0]])
     propose("按顺序配画面；删除", status=400)
     post("/suggest", 400, prompt="按台词配画面", clip=1, playhead=0,
-         broll=dict(sources=pool), model=True, consent=True)
+         broll=dict(sources=pool), model=True)
     selection = propose("按顺序配画面", lines=[3,1], sources=pool[:1], inset=True, fade=True)["ops"]
     assert [op["item"]["start"] for op in selection] == [0,60]
     for op in selection:
@@ -156,7 +156,7 @@ def run(root, c, base, exe):
     assert p["timeline"] == draft["timeline"]
     q = post(ops=[dict(op="assemble", lines=[3,1,3], ripple=True)], dry_run=True)
     assert [l["content"]["media"] for l in sorted(q["timeline"]["layers"],key=lambda l:l["start"])] == [pool[0],pool[1],pool[0]]
-    task = post("/export", rights_confirmed=True)
+    task = post("/export")
     for _ in range(500):
         task = c.get(base+"/api/tasks/"+task["id"]).json()
         if task["stage"] != "rendering":

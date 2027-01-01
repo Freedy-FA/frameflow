@@ -10,7 +10,7 @@ Windows 双击 `启动frameflow.cmd` 后，打开[平台账号](http://127.0.0.1
 2. 点「登录平台」，在独立的 Chrome、Edge 或 Chromium 窗口中亲自登录。每条账号记录对应一个独立的浏览器目录。同一平台可以添加多个账号。请核对实际登录身份，避免在两个目录里登录同一个号。
 3. 点「检查发布页」。工作台打开创作者页面并查找视频上传入口。这个检查不传视频，不保证账号已获发布权限。首次使用、切换账号、浏览器重启后都建议核对当前身份。
 4. 在任务队列预览视频，保存标题、简介、话题，按需添加 3×4 和 4×3 封面。点「选择平台分发」。若有渲染版会优先使用渲染版。导入原片、粗剪、AI 成片和时间线导出共用这个入口。也可以在分镜页选择合成完成后的去向。
-5. 选择模式和账号。默认沿用任务文案。勾选「单独修改文案」可为某个账号另填标题、简介和话题，其他账号及原任务不变。抖音标题在工作台内限制为 30 字，视频号短标题取前 16 字，完整标题放入正文。核实素材许可、账号、声明和各份文案，勾选本次授权后再开始。
+5. 选择模式和账号。默认沿用任务文案。勾选「单独修改文案」可为某个账号另填标题、简介和话题，其他账号及原任务不变。抖音标题在工作台内限制为 30 字，视频号短标题取前 16 字，完整标题放入正文。核对账号、声明和各份文案后即可开始分发。
 6. 在「分发中心 → 分发记录」查看各个账号的结果。登录、验证码、身份核对和必要的人工编辑都在官方页面完成。使用期间请保持 frameflow 运行，也请保留正在操作的发布窗口。
 
 | 去向 | 实际操作 |
@@ -18,7 +18,7 @@ Windows 双击 `启动frameflow.cmd` 后，打开[平台账号](http://127.0.0.1
 | 保存到本机，先预览 | 不打开平台，不上传 |
 | 填好后人工确认 | 上传到平台，尝试填写文案、封面和声明，最后由你提交 |
 | 存入平台草稿 | 尝试点击明确的草稿按钮。没有草稿入口时留给用户处理 |
-| 自动发布 | 可能直接公开发布。需在本次请求中单独确认 |
+| 自动发布 | 上传并尝试直接公开发布 |
 
 **后三项都会向平台传输文件**。平台可能自动保存草稿。工作台会尝试在点击前回读标题、简介、话题、所选封面和声明。AI 成片及包含 AI 素材的时间线须保留「AI 生成」声明。普通视频可选「无标注」，请按平台规则自行核对。需要其他声明、分区、裁切、封面或特殊字段时，可选择人工确认或使用本地素材包。
 
@@ -67,7 +67,7 @@ Windows 双击 `启动frameflow.cmd` 后，打开[平台账号](http://127.0.0.1
 | `POST /{任务 ID}/receipts` | 重新读取本次服务运行期间仍打开的原发布页，结果不明时保留原记录 |
 | `POST /{任务 ID}/receipts/{job_id}` | 人工核实后传 `expected_updated_at`、`verified: true`、`result`（`success`、`draft` 或 `not_sent`），发布成功时可附 `work_url` |
 
-请求示例仅说明字段。请用任务实际的 `updated_at` 和已核对的账号数据替换占位符。每次调用都需要重新确认授权。任务、账号、标题或权限不匹配时会拒绝。
+请求示例仅说明字段。请用任务实际的 `updated_at` 和已核对的账号数据替换占位符。请求通过检查后会直接排队上传。任务版本、账号、标题或声明不符合要求时会拒绝。
 
 ```json
 {
@@ -77,28 +77,26 @@ Windows 双击 `启动frameflow.cmd` 后，打开[平台账号](http://127.0.0.1
      "title": "清晨六点的海边", "description": "第一次拍到日出", "tags": ["海边", "日出"]}
   ],
   "mode": "assist",
-  "creative_statement": "ai_generated",
-  "rights_confirmed": true,
-  "confirm_publish": true
+  "creative_statement": "ai_generated"
 }
 ```
 
-`mode` 可为 `assist`、`draft`、`publish`，默认 `assist`。`creative_statement` 支持 `ai_generated` 和 `none`，默认 `ai_generated`。合成接口 `POST /api/studio/produce` 使用相同的目标与授权字段，`targets: []` 表示仅合成。
+`mode` 可为 `assist`、`draft`、`publish`，默认 `assist`。`creative_statement` 支持 `ai_generated` 和 `none`，默认 `ai_generated`。合成接口 `POST /api/studio/produce` 使用相同的目标、模式和声明字段，`targets: []` 表示仅合成。
 
 每个目标的 `title`、`description`、`tags` 都可省略。省略的字段沿用任务内容，空字符串简介或空数组话题表示该账号不发此项。标题需 1–120 字，简介不超过 3000 字，话题最多 30 个、每个不超过 60 字。各平台可能还有更严格的限制。服务在入队前核对整批目标，任何一项不符合要求时整批不会上传。
 
 ### CLI 和 MCP
 
-`frameflow accounts` 查看账号，`frameflow get <任务 UUID>` 检查成片和版本。已授权上传时可用下列命令，多个账号重复 `--account`。`frameflow publish` 仍只生成本地素材包。
+`frameflow accounts` 查看账号，`frameflow get <任务 UUID>` 检查成片和版本。下列分发命令会上传视频，多个账号重复 `--account`。`frameflow publish` 仍只生成本地素材包。
 
 ```powershell
-frameflow dispatch <任务UUID> --account <账号UUID> --expected-updated-at "<updated_at>" --mode assist --creative-statement ai_generated --rights-confirmed --confirm-publish
+frameflow dispatch <任务UUID> --account <账号UUID> --expected-updated-at "<updated_at>" --mode assist --creative-statement ai_generated
 frameflow receipts <任务UUID>
 frameflow deliveries --account <账号UUID>
 frameflow cancel-delivery <任务UUID> <排队记录的job_id>
 ```
 
-MCP 工具 `list_publish_accounts`、`dispatch_video`、`refresh_receipts` 连接同一个服务。`dispatch_video` 接受 `id`、`accounts`（账号 UUID 数组）、`expected_updated_at`、`mode`、`creative_statement`、`rights_confirmed`、`confirm_publish`。两个确认字段都须为真。请只在用户明确批准本次作品、账号和动作后调用。使用 AI 工作台端口时，先设置 `$env:FRAMEFLOW_URL="http://127.0.0.1:8788"`。
+MCP 工具 `list_publish_accounts`、`dispatch_video`、`refresh_receipts` 连接同一个服务。`dispatch_video` 接受 `id`、`accounts`（账号 UUID 数组）、`expected_updated_at`、`mode`、`creative_statement`。按用户指定的作品、账号和模式调用。使用 AI 工作台端口时，先设置 `$env:FRAMEFLOW_URL="http://127.0.0.1:8788"`。
 
 CLI 的 `dispatch` 可加 `--copies`，MCP 的 `dispatch_video` 可传 `copies`。内容是以本次选中的账号 UUID 为键的 JSON 对象，例如 `{"<账号 UUID>":{"title":"单独标题","tags":[]}}`。MCP 的 `list_deliveries` 可选 `account_id`，`cancel_delivery` 需要任务 `id` 和排队记录 `job_id`。
 

@@ -101,10 +101,12 @@ CLI 和 MCP 也会检查编辑预检、正式编辑、从命名版本新建工�
 
 ### 导入、分析与试剪
 
-把有权处理的素材命名为 `input.mp4`，配套的 UTF-8 台词文件命名为 `input.srt`。此例假设视频超过 30 秒，台词包含「灯塔」。`--rights-confirmed` 表示已核对该素材的处理授权。
+把视频命名为 `input.mp4`，配套的 UTF-8 台词文件命名为 `input.srt`。此例假设视频超过 30 秒，台词包含「灯塔」。
+
+**旧脚本迁移**　升级服务、CLI 和 MCP 后，可删除 `--rights-confirmed`、`--model-consent`、`--confirm-publish`。MCP 和 HTTP 请求不再需要 `rights_confirmed`、`model_consent`、`consent`、`approved` 或 `confirm_publish`。旧接口接受原先的布尔字段，即使传 `false` 也不会阻止操作。仅需在本机处理时，选择本机测量或本机剪辑，合成时传 `targets: []`，不要调用 `dispatch`。
 
 ```powershell
-$video = & $cli import .\input.mp4 --rights-confirmed --title "海岬的一天" | ConvertFrom-Json
+$video = & $cli import .\input.mp4 --title "海岬的一天" | ConvertFrom-Json
 & $cli analyze $video.id --scene-threshold 0.24 --min-shot-seconds 0.45 --wait
 if ($LASTEXITCODE) { throw "请先核对任务 $($video.id) 的状态" }
 ```
@@ -138,18 +140,18 @@ Get-Content -Raw -Encoding utf8 local.json
 
 检查时长、画幅和动作文字后，运行 `& $cli save-skill local.json $video.id`，再用 `& $cli skills` 查看结果。多条参考片按原顺序提供编号。`--local` 不发送模型请求。
 
-模型分析使用 `study` 的 `--model-consent`，根据已有 Skill 写分镜使用 `plan-with-skill` 的同名选项。两者都需要先配置模型。仅在允许发送音频时使用 `--transcribe` 或 `--listen`。详见[模型和音频处理范围](CREATION.md#音频与隐私)。
+`study` 会把采样信息发给配置的模型，`plan-with-skill` 会调用模型写分镜。仅在本机测量时用 `study --local`。`--transcribe` 和 `--listen` 会额外发送音频。详见[模型和音频处理范围](CREATION.md#音频与隐私)。
 
 ### 封面和本地打包
 
-`covers` 接受已裁成 3:4 或 4:3 的 JPG、PNG。下例的 `publish` 会创建本地素材包，供人工核对。仅对已取得发布授权的内容执行打包命令。
+`covers` 接受已裁成 3:4 或 4:3 的 JPG、PNG。下例的 `publish` 会创建本地素材包，供人工核对。
 
 ```powershell
 & $cli covers $video.id --portrait .\3x4.jpg --landscape .\4x3.jpg
-& $cli publish $video.id --platform douyin --rights-confirmed
+& $cli publish $video.id --platform douyin
 ```
 
-实际上传用 `dispatch`，需要明确的素材授权及发布确认。`accounts` 查看账号，`deliveries` 查看队列和回执，`cancel-delivery` 取消尚未开始的任务。操作前请阅读[分发模式及确认范围](DISTRIBUTION.md)。
+`dispatch` 会按指定的账号和模式上传。`accounts` 查看账号，`deliveries` 查看队列和回执，`cancel-delivery` 取消尚未开始的任务。操作前请阅读[分发模式和上传范围](DISTRIBUTION.md)。
 
 ## MCP 与 HTTP
 
@@ -165,8 +167,8 @@ Get-Content -Raw -Encoding utf8 local.json
 | 内置素材 | `list_video_skills` 的 `material_pack` 可传给 `install_skill_materials` 的 `pack`。CLI 用 `frameflow skill-materials stickman` 载入[六段火柴人动画](CREATION.md#火柴人白板讲解)，或换用 `coast` 载入海岸插画。返回 `skill` 的编号和版本、`items` 和 `plan` |
 | 旁白和配乐 | [`import_audio` 或 CLI `import-audio`](TIMELINE.md#导入旁白和配乐) 导入本机音频，返回时长和可直接试剪的 `ops`。用 `edit_timeline` 传工程编号、版本和 `dry_run:true` 预检 |
 | 本机节奏 | `measure_videos` 接受 `references` 和 `source`。核对后用 `save_video_skill` 保存 `rules`、`aspect`、`level`、`timing`、`markers` 和原序的 `references` |
-| 模型分析和分镜 | `study_videos`、`plan_with_skill` 需要 `model_consent`。`list_video_skills` 列出可复用模板 |
-| 火柴人导演 | CLI `frameflow director` 和 MCP `stickman_director` 共用 `/api/studio/director`。先 `catalog`，再 `plan`、`prompts`、`preview` 或 `sample`，审看后才用 `take` 和 `render`。A 模型生成逐镜视频需要额外的模型同意，写入素材或工程还要确认使用权。详细步骤见[火柴人导演 Skill](../.agents/skills/directing-stickman-videos/SKILL.md) |
+| 模型分析和分镜 | `study_videos` 和 `plan_with_skill` 使用配置的模型，本机测量用 `measure_videos`。`list_video_skills` 列出可复用模板 |
+| 火柴人导演 | CLI `frameflow director` 和 MCP `stickman_director` 共用 `/api/studio/director`。先 `catalog`，再 `plan`、`prompts`、`preview` 或 `sample`，审看后才用 `take` 和 `render`。A 模式用 `generate` 调用视频模型生成单镜。详细步骤见[火柴人导演 Skill](../.agents/skills/directing-stickman-videos/SKILL.md) |
 | 剪辑与试剪 | `get_timeline`、`suggest_edit`、`edit_timeline`、`preview_timeline`、`save_edit_trial`、`compare_edit_trials`，详见[查字幕和核对试剪](TIMELINE.md#agent-查字幕和核对试剪) |
 | 画面批注 | `get_timeline` 传 `view:"reviews"`，再用 `review_timeline` 管理带绝对帧和画布坐标的本机批注，详见 [MotionHarness 内化说明](MOTIONHARNESS.md) |
 | 命名版本 | `get_timeline` 传 `view:"versions"`，用当前 `revision` 和所选 `saved_revision` [只读检查或预览历史剪辑](TIMELINE.md#只读核对命名版本) |

@@ -147,7 +147,7 @@ def exchange(root, exe):
         assert dry["frames"]==45 and dry["transcript"]==p["transcript"][:2]
         assert dry["timeline"]["layers"][0]["content"]["audio_role"]=="脚步声"
         post(c,url,400,revision=2,ops=[dict(op="set",clip=1,audio_role="x\ty")])
-        job=post(c,url+"/export",revision=2,rights_confirmed=True)["id"]
+        job=post(c,url+"/export",revision=2)["id"]
         for _ in range(360):
             t=c.get(base+"/api/tasks/"+job).json()
             if t["stage"]!="rendering":
@@ -164,7 +164,7 @@ def exchange(root, exe):
         assert measured["result"]["structuredContent"]==draft
         assert draft["timing"]==[2,2] and draft["markers"][1]==dict(shot=2,offset_frames=9,text="=复位")
         assert draft["rules"]["name"]=="方形 · 2 镜 · 平均 2.00 秒"
-        assert subprocess.run([*cli,*args,"--model-consent"],capture_output=True).returncode
+        assert subprocess.run([*cli,*args,"--transcribe"],capture_output=True).returncode
         raw=root/"draft.json"
         raw.write_text(json.dumps(draft),encoding="utf8")
         saved=json.loads(subprocess.check_output([*cli,"save-skill",raw,job]))
@@ -210,8 +210,7 @@ def exchange(root, exe):
         before=c.post(url+"/mix",json=dict(revision=2)).content
     with server(exe,root,"./relinked") as (c,base):
         api=base+"/api/studio/"
-        link=api+"edits/relink?rights_confirmed=true"
-        assert c.post(api+"edits/relink",data=archive.content).status_code==400
+        link=api+"edits/relink"
         for data in [regular,archive.content[:-128],damaged.getvalue()]:
             assert c.post(link,data=data).status_code==400
             assert not list((root/"relinked").glob("relink-*"))

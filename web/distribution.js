@@ -247,7 +247,6 @@ function createDistribution({studio, sync}) {
         <div data-copies></div>
         <label>创作声明<select data-statement><option value="ai_generated">AI 生成</option>${ai?"":'<option value="none">无标注</option>'}</select></label>
         <p data-explain></p>
-        <label class="st-check"><input type="checkbox" data-approve><span data-permission></span></label>
       </div></div>`;
   }
 
@@ -311,8 +310,6 @@ function createDistribution({studio, sync}) {
         </div>
       </div>`).join("");
     scope.querySelector(".st-distribution").oninput=e=>{
-      if(e.target.matches("[data-approve]"))return;
-      scope.querySelector("[data-approve]").checked=false;
       if(e.target.closest("[data-copies]")||e.target.matches("[data-target]"))updateCopies(scope);
     };
     if(!roster.browser_available)dest.insertAdjacentHTML("beforeend",'<p class="st-warning">未检测到 Chrome 或 Edge，请检查本机发布浏览器设置。</p>');
@@ -320,21 +317,22 @@ function createDistribution({studio, sync}) {
   }
   function wording(scope) {
     const mode=scope.querySelector("[data-mode]").value;
-    const approve=scope.querySelector("[data-approve]");
-    approve.checked=false;
+    const produce=scope.querySelector("[data-st=produce]");
+    if(produce){
+      produce.dataset.localLabel??=produce.textContent;
+      produce.textContent=({local:produce.dataset.localLabel,assist:"合成并上传填写 →",
+        draft:"合成并上传到草稿 →",publish:"合成并发布 →"})[mode];
+    }
     if(mode==="local")return;
     scope.querySelector("[data-explain]").textContent=({
       assist:"会上传视频、尝试填好文案和封面。最后一步由你在平台完成。",
       draft:"会上传视频并尝试保存到平台草稿。没有明确的草稿入口时，停在发布页面。",
       publish:"会上传视频并尝试直接发布。声明、文案或页面状态无法核实时，停下等你处理。"
     })[mode];
-    scope.querySelector("[data-permission]").textContent="我已核对账号和作品授权，允许"+({
-      assist:"上传到所选账号，由我最后提交。",draft:"将作品存入所选账号的草稿。",publish:"将作品直接发布到所选账号。"
-    })[mode];
-    if(scope===send)send.querySelector("[data-confirm]").textContent=({assist:"上传并填写",draft:"确认存草稿",publish:"确认自动发布"})[mode];
+    if(scope===send)send.querySelector("[data-confirm]").textContent=({assist:"上传并填写",draft:"上传并存草稿",publish:"上传并发布"})[mode];
   }
   async function changed(scope,el) {
-    if(!scope.querySelector("[data-mode]")||el.matches("[data-approve], #st-final-rights"))return;
+    if(!scope.querySelector("[data-mode]"))return;
     if(el.matches("[data-mode]")) {
       const local=el.value==="local";
       scope.querySelector("[data-dest]").hidden=local;
@@ -350,7 +348,7 @@ function createDistribution({studio, sync}) {
   }
   function targets(scope) {
     const mode=scope.querySelector("[data-mode]").value;
-    if(mode==="local")return {targets:[],confirm_publish:false};
+    if(mode==="local")return {targets:[]};
     if(!roster?.browser_available)throw Error("请先检查本机发布浏览器设置。");
     const targets=Array.from(scope.querySelectorAll("[data-target]:checked:enabled"),input=>{
       const a=roster.accounts.find(a=>a.id===input.value&&a.enabled);
@@ -371,8 +369,7 @@ function createDistribution({studio, sync}) {
       return target;
     });
     if(!targets.length || targets.length>16)throw Error("请选择 1–16 个分发账号。");
-    if(!scope.querySelector("[data-approve]").checked)throw Error("请勾选本次分发授权。");
-    return {targets,confirm_publish:true,mode,creative_statement:scope.querySelector("[data-statement]").value};
+    return {targets,mode,creative_statement:scope.querySelector("[data-statement]").value};
   }
 
   async function open(task,kind) {
@@ -397,7 +394,7 @@ function createDistribution({studio, sync}) {
       try{
         const dest=targets(send);
         send.inert=true;
-        const result=await studio(task.id+"/dispatch",{...dest,rights_confirmed:true,expected_updated_at:task.updated_at});
+        const result=await studio(task.id+"/dispatch",{...dest,expected_updated_at:task.updated_at});
         send.close();await sync(result);showToast("已加入分发队列，请在分发中心查看回执。");
       }catch(e){msg.textContent=e.message;msg.hidden=false;}
       finally{send.inert=false;}

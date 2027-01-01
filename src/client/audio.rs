@@ -84,8 +84,7 @@ impl FrameflowClient {
             meta.len() < max_mib * 1024 * 1024,
             "audio request must fit within {max_mib} MiB"
         );
-        // Studio reads the file as the first multipart field. The other
-        // import routes expect a rights field first and use upload_form.
+        // Studio reads the file as the first multipart field.
         let part = multipart::Part::stream_with_length(input, meta.len()).file_name("audio");
         let response = self
             .http

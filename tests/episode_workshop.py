@@ -33,7 +33,7 @@ def check_audio(path, blocks):
 def upload(c, base, path, name=None):
     with path.open("rb") as f:
         r = c.post(base+"/api/materials", files={"file": (name or path.name, f)},
-                   data={"rights_confirmed": "true"}, timeout=60)
+                   timeout=60)
     assert r.ok, r.text[:300]
     return {"material": r.json()["id"]}
 
@@ -108,7 +108,6 @@ def exercise(page, c, base, kit, root, old, reference, key):
     el("#ep-title").fill(name)
     el("#ep-video").select_option("material/"+video["material"])
     el("#ep-srt").set_input_files(source/"初稿.srt")
-    el("#ep-rights").check()
     if key=="X":
         el("#ep-save-start summary").click()
         el("#ep-start-name").fill("栖木清单 · 四段口播")
@@ -122,12 +121,11 @@ def exercise(page, c, base, kit, root, old, reference, key):
         el("#ep-version option[value='2']").wait_for(state="attached")
         page.wait_for_function("()=>document.querySelector('#ep-version').value==='2'")
         assert el("#ep-title").input_value()==el("#ep-video").input_value()==el("#ep-srt").input_value()==""
-        assert not el("#ep-rights").is_checked()
+        assert not el("#ep-rights").count()
         snap("start")
         el("#ep-title").fill(name)
         el("#ep-video").select_option("material/"+video["material"])
         el("#ep-srt").set_input_files(source/"初稿.srt")
-        el("#ep-rights").check()
     el("#ep-submit").click()
     el("#ep-summary").wait_for()
     assert "8 句" in el("#ep-summary").inner_text()
@@ -223,7 +221,6 @@ def exercise(page, c, base, kit, root, old, reference, key):
     assert not any(w in json.dumps(visible,ensure_ascii=False) for w in ("待处理","三条","栖目"))
     button("deliver")
     el('[name=extra-aspect][value=square]').check()
-    el("#ed-rights").check()
     button("export")
     el(".ed-export-row .ed-link").nth(1).wait_for(timeout=240000)
     snap("exports")

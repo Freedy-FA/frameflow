@@ -101,7 +101,7 @@ pub async fn prepare_bundle(
             description: task.description.clone(),
             tags: task.tags.clone(),
             creative_statement: creative_statement.to_owned(),
-            rights_confirmed: true,
+            rights_confirmed: None,
             covers: packaged_covers,
             caption_file: Some("caption.txt".to_owned()),
         };

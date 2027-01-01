@@ -281,9 +281,7 @@ fn remap(t: &mut Timeline, map: &HashMap<Media, Media>) {
 }
 
 #[derive(Deserialize)]
-pub(super) struct Permission {
-    #[serde(default)]
-    rights_confirmed: bool,
+pub(super) struct RelinkOptions {
     #[serde(default)]
     summary: bool,
 }
@@ -291,28 +289,9 @@ pub(super) struct Permission {
 pub(super) async fn restore(
     State(s): State<AppState>,
     Extension(ed): Extension<Editor>,
-    Query(q): Query<Permission>,
+    Query(q): Query<RelinkOptions>,
     request: Request,
 ) -> Answer {
-    if !q.rights_confirmed {
-        // Closing a loopback connection with unread bytes can hide the 400
-        // behind a Windows send error. Discard an in-flight upload in chunks
-        // without staging it. Never solicit a body via 100 Continue.
-        if !request.headers().contains_key(header::EXPECT) {
-            let mut remaining = s.config.upload_max_bytes;
-            let mut stream = request.into_body().into_data_stream();
-            let _ = tokio::time::timeout(std::time::Duration::from_secs(1), async {
-                while let Some(Ok(chunk)) = stream.next().await {
-                    if chunk.len() >= remaining {
-                        break;
-                    }
-                    remaining -= chunk.len();
-                }
-            })
-            .await;
-        }
-        return Err(Error(anyhow::anyhow!("请确认有权导入和编辑源素材")));
-    }
     Ok(Json(import(&s, &ed, request.into_body(), q.summary).await?))
 }
 

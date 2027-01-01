@@ -111,7 +111,7 @@ def verify(exe, root, c, base):
     post("/cleanup",409)
     srt=c.get(url+"/transcript.srt").content.decode("utf-8-sig")
     assert "00:00:00,700 --> 00:00:01,500\n风吹海面" in srt and "嗯" not in srt
-    task=post("/export",revision=rev+1,rights_confirmed=True)
+    task=post("/export",revision=rev+1)
     for _ in range(500):
         task=c.get(base+"/api/tasks/"+task["id"]).json()
         if task["stage"]!="rendering":

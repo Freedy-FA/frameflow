@@ -187,7 +187,6 @@ def run(root, base, c):
             wait(20)
             assert current()["caption_style"]["preset"]=="gold"
             click("deliver")
-            el("#ed-rights").check()
             with p.expect_download(timeout=60000) as download:
                 click("mix")
             assert download.value.suggested_filename.endswith(".m4a") and download.value.path().stat().st_size>30000

@@ -18,8 +18,7 @@ pub(crate) async fn write(
     Ok(names)
 }
 
-/// Creators can hand off a local export without selecting a platform or
-/// confirming publication rights. Only expose files derived from its cut.
+/// A local handoff only exposes files derived from the selected cut.
 pub(super) async fn download(
     State(s): State<AppState>,
     Path((id, name)): Path<(Uuid, String)>,
@@ -428,9 +427,9 @@ fn files(snap: &Snapshot, package: Option<&VideoTask>, portable: bool) -> Result
             }
         }
     }
-    checks.push_str("\n请回看成片，核对字幕、口播、证据画面、封面与素材授权。\nsubtitles.srt 只含主轨台词，包含被设为隐藏的字幕。\nmarkers.tsv 列出动作标记的绝对帧和镜内帧。audio.tsv 列出主轨和已启用附加声音的角色、素材短 ID、剪后位置和源入点。短 ID 前缀 A 为音频，T 为任务，M 为素材。\nshots.tsv 使用 30 fps，结束帧不计入。素材栏给出名称，精确引用、循环、变速、调色和动效见工程。\n");
+    checks.push_str("\n请回看成片，核对字幕、口播、证据画面、封面与素材来源。\nsubtitles.srt 只含主轨台词，包含被设为隐藏的字幕。\nmarkers.tsv 列出动作标记的绝对帧和镜内帧。audio.tsv 列出主轨和已启用附加声音的角色、素材短 ID、剪后位置和源入点。短 ID 前缀 A 为音频，T 为任务，M 为素材。\nshots.tsv 使用 30 fps，结束帧不计入。素材栏给出名称，精确引用、循环、变速、调色和动效见工程。\n");
     checks.push_str(if portable {
-        "本包包含完整源素材。换机时在时间线首页点「重连工程或交接 ZIP」，导入完整 ZIP 新建工程。请核对素材授权后再分享。\n"
+        "本包包含完整源素材。换机时在时间线首页点「重连工程或交接 ZIP」，导入完整 ZIP 新建工程。\n"
     } else {
         "project.json 需同一工作台资料库才能继续剪辑，未打包原始素材。\n"
     });

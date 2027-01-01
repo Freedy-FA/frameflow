@@ -1,4 +1,4 @@
-"""Offline checks of the native account registry, consent, recovery and send UI.
+"""Offline checks of the native account registry, target validation, recovery and send UI.
 A non-executable file is used as the server's browser so no site can be reached.
 """
 import json
@@ -46,7 +46,7 @@ def check(exe, root, output):
         subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","color=c=green:s=200x200:d=1",
                         "-c:v","libx264",str(video)],check=True)
         task = client.post(base+"/api/import",files={"file":("sample.mp4", video.read_bytes())},
-            data={"title":"海边的清晨","rights_confirmed":"true"}).json()
+            data={"title":"海边的清晨"}).json()
         server.terminate()
         server.wait(timeout=10)
         history=root/"tasks.json"
@@ -116,31 +116,25 @@ def check(exe, root, output):
             assert targets.count()==2
             assert sender.locator("[data-mode]").input_value()=="assist"
             targets.first.check()
-            sender.locator("[data-approve]").check()
+            assert not sender.locator("[data-approve]").count()
             sender.locator("[data-mode]").select_option("publish")
-            page.wait_for_function("!document.querySelector('#st-send [data-approve]').checked")
+            assert "发布" in sender.locator("[data-confirm]").inner_text()
             for target in targets.all():
                 target.check()
-            sender.locator("[data-confirm]").click()
-            assert "授权" in sender.locator("[role=status]").inner_text()
-            sender.locator("[data-approve]").check()
             special=sender.locator("[data-copy]").first
             special.locator("[data-custom]").check()
-            assert not sender.locator("[data-approve]").is_checked()
             assert special.locator("[data-headline]").input_value()=="海边的清晨"
             special.locator("[data-headline]").fill("很长的标题"*8)
-            sender.locator("[data-approve]").check()
             sender.locator("[data-confirm]").click()
             assert "30" in sender.locator("[role=status]").inner_text()
             special.locator("[data-headline]").fill("摄影日记的标题")
-            assert not sender.locator("[data-approve]").is_checked()
             special.locator("[data-description]").fill("日出与海浪")
             special.locator("[data-tags]").fill("清晨，#日出, 清晨")
-            sender.locator("[data-approve]").check()
             capture("send","#st-send")
             with page.expect_request("**/dispatch") as outgoing:
                 sender.locator("[data-confirm]").click()
             payload=outgoing.value.post_data_json
+            assert {"rights_confirmed","confirm_publish"}.isdisjoint(payload)
             assert payload["mode"]=="publish" and len(payload["targets"])==2
             assert all(t["platform"]=="douyin" for t in payload["targets"])
             assert len({t["account_id"] for t in payload["targets"]})==2
@@ -170,7 +164,7 @@ def check(exe, root, output):
             assert hub.locator("[data-entry]").count()==3
             assert not errors,errors
             browser.close()
-            print("PASS: isolated settings, 8 platforms, add, rename, disable, interrupted send, manual check, 2 accounts, consent reset, mobile/desktop, no external site")
+            print("PASS: isolated settings, 8 platforms, add, rename, disable, interrupted send, manual check, 2 accounts, direct dispatch, mobile/desktop, no external site")
     finally:
         if server.poll() is None:
             server.terminate()

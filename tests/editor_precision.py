@@ -30,7 +30,7 @@ def prepare(root, c, base):
 
     def upload(route, name):
         with open(root / name, "rb") as f:
-            fields = {"rights_confirmed": "true"} if route != "studio/music" else {}
+            fields = {}
             if route == "import":
                 fields["title"] = "联动帧校验"
             r = c.post(api + route, data=fields, files={"file": f}, timeout=30)
@@ -55,7 +55,7 @@ def shot_fixture(root,c,base):
        "-filter_complex","[0:v][1:v][2:v]concat=n=3:v=1:a=0[v]",
        "-map","[v]","-c:v","libx264","-pix_fmt","yuv420p",target)
     with target.open("rb") as f:
-        r=c.post(base+"/api/materials",data=dict(rights_confirmed="true"),files={"file":f})
+        r=c.post(base+"/api/materials",files={"file":f})
     assert r.ok,r.text
     return {"material":r.json()["id"]}
 
@@ -210,8 +210,7 @@ def run(root, c, base):
     assert p["timeline"]["layers"][1]["content"]["in_frame"] == a["end"]
     assert p["timeline"]["layers"][4]["locked"]
     assert p["timeline"]["clips"][1]["keys"][0]["at"] == 60-a["end"]
-    post("/export", rights_confirmed=False, code=400)
-    task = post("/export", rights_confirmed=True)
+    task = post("/export")
     for _ in range(500):
         task = c.get(base + "/api/tasks/" + task["id"]).json()
         if task["stage"] != "rendering":

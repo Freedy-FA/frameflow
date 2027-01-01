@@ -149,12 +149,12 @@ pub(crate) struct Selection {
     saved_revision: Option<u64>,
     #[serde(default)]
     dry_run: bool,
-    #[serde(default)]
-    rights_confirmed: bool,
+    #[serde(default, rename = "rights_confirmed")]
+    _legacy_rights: Option<bool>,
 }
 
 // Only omission selects the live cut. An explicit null must not silently
-// change which originals the user consented to include.
+// change which originals are included.
 fn saved_revision<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u64>, D::Error> {
     u64::deserialize(d).map(Some)
 }
@@ -165,11 +165,6 @@ pub(crate) async fn pack(
     Path(id): Path<Uuid>,
     Json(q): Json<Selection>,
 ) -> Result<Response, Error> {
-    if !q.dry_run && !q.rights_confirmed {
-        return Err(Error(anyhow::anyhow!(
-            "请确认有权打包完整源素材，包括未剪入的片段、原声和隐藏轨道"
-        )));
-    }
     let project = load(&s, id, Some(q.revision)).await?;
     let timeline = match q.saved_revision {
         Some(version) => project.saved_cut(version)?.timeline.clone(),

@@ -89,7 +89,7 @@ def exercise(exe, root, shots):
             assert not c.get(base+"/api/materials").json()["items"]
             assert not c.get(base+"/api/studio/timelines").json()
             at("[data-v=prop]").select_option("coin")
-            at("[data-v=approved]").check()
+            assert not at("[data-v=approved]").count()
             click("render")
             at("#di-download").wait_for(timeout=120000)
             assert len(c.get(base+"/api/materials").json()["items"])==2
@@ -105,8 +105,6 @@ def exercise(exe, root, shots):
             assert d.value.path().read_bytes()[:4]==b"\x89PNG"
             click("board")
             at("[data-v=action]").select_option("wave")
-            assert not at("[data-v=approved]").is_checked()
-            at("[data-v=approved]").check()
             click("render")
             at("#di-download").wait_for(timeout=120000)
             assert len(c.get(base+"/api/materials").json()["items"])==3

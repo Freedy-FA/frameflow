@@ -129,3 +129,11 @@ Windows 上通过格式、Clippy、JS 语法、常规 Rust 测试及两项额外
 新增 [director_cli.py](../../tests/director_cli.py) 覆盖 25 个画风、CLI 计划、提示词返回和模型同意拒绝，[mcp_sdk.py](../../tests/mcp_sdk.py) 也核对了离线 `get_stickman_skill`。此前打包只带主操作指南，导演指南中的两处链接又少退一级目录。[打包流程](../../.github/workflows/release.yml) 现复制两份指南并在解压后逐字节比对。[离线文档检查](../../tests/agent_context.py) 校验指南的相对链接，[会话测试](../../tests/mcp_session.py) 核对两个客户端读取的内容及参数校验。
 
 合并核对时基线为 `main` 的 `76ba1b0`。Windows 通过 99 项常规 Rust 测试、2 项额外集成、44 个业务脚本、两段离线转写、4 份续作成片解码、格式、严格 Clippy 和 21 个 JS 语法检查。WSL Ubuntu 通过 98 项常规 Rust 测试和全部 22 个 Linux CI 脚本，含 `director_cli.py`。两端还用调试程序在隔离目录演练了压缩、解压和包内检查。测试使用本机素材和模拟服务，未调用真实模型、上传素材或发布成片。以上本机检查不代表已经发布发行包。
+
+## 2027-01-01　去掉重复的授权确认
+
+从 `0233ef1` 续做。网页、CLI、MCP 和 HTTP 的素材导入、分析、合成、工程包、导出与分发不再要求额外勾选。新发布包省略 `rights_confirmed`，已有记录仍可读取。客户端只为兼容旧脚本解析旧参数，传 `false` 也不会阻止操作。迁移时请同步更新服务和客户端，参见[旧脚本迁移](../DEVELOPMENT.md#导入分析与试剪)。
+
+本机测量用 `study --local`，只合成时传 `targets: []`。模型操作按所选功能发送数据。`publish` 只打本地包，`dispatch` 的三种模式都会上传。排查分发问题时用[模拟表单](../../src/studio/distribution/tests.rs)复核账号、声明和重复提交保护。工程版本、批注版本和 ZIP 清单仍须匹配。
+
+Windows 隔离测试通过常规 Rust 用例、两项额外集成测试、CLI 和 MCP 启动、工程包换库、浏览器分发和离线语音识别。没有调用真实模型或操作平台账号。后续若调整兼容层，先跑[会话测试](../../tests/mcp_session.py)检查旧布尔字段与错误类型，再用[工作台回归](../../tests/studio_smoke.py)检查模型请求和分发目标。

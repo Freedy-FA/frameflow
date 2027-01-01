@@ -48,7 +48,7 @@ rg -n 'PasteKeys|paste_keys|paste-keys|pasted_keys_schema' src web tests
 | --- | --- |
 | MCP 的 `proposal_id` | [会话缓存](../../src/bin/frameflow-mcp/proposals.rs)保存已核对的操作，绑定工程和基准版本。会话重启或淘汰后不能复用。预检 SRT 后用同一引用提交，避免重新读取已变化的文件 |
 | 试剪方案 | [trials.rs](../../src/studio/editor/trials.rs)独立保存原输入、操作和提示词轮次。`compatible` 比较基础时间线与当前时间线。换会话读取兼容方案后使用新引用和当前版本。不能只凭版本号相近判断 |
-| 命名版本 | `SavedCut` 保存时间线。`Project::branch` 从旧版新建工程并保留来源，共用媒体，私有批注和撤销历史留在原工程。做下一期还要核对 `episode.rs` 的复用字段，避免带入旧文案和授权 |
+| 命名版本 | `SavedCut` 保存时间线。`Project::branch` 从旧版新建工程并保留来源，共用媒体，私有批注和撤销历史留在原工程。做下一期还要核对 `episode.rs` 的复用字段，避免带入旧文案 |
 | 批注 | [reviews.rs](../../src/studio/editor/reviews.rs)用工程内短编号定位，写已有批注带 UUID、`request_version` 与工程 `revision`。画布区域用千分比。`stale` 和 `source_matches` 只核对画幅与原片区间，不能证明字幕、叠画或构图一致。保留全部候选，重新看画面后再确认 |
 | 成片交接 | [handoff.rs](../../src/studio/editor/handoff.rs)按导出任务的快照生成文件，后续改工程不能改变旧交接。普通交接默认不含源媒体。附源素材可能包含未剪入内容、原声和隐藏层 |
-| 可编辑工程包 | [portable/package.rs](../../src/studio/editor/portable/package.rs)按当前或命名版本选取完整源文件。先预检范围，再确认授权。`timeline relink --dry-run` 由客户端调用 `inspect_project_archive` 离线验包。实际重连时 [portable.rs](../../src/studio/editor/portable.rs) 校验条目、快照和媒体，再映射新 ID、保存新工程。用 [editor_package.py](../../tests/editor_package.py) 和 [editor_package_ui.py](../../tests/editor_package_ui.py) 验证换库、失败回滚和隐私 |
+| 可编辑工程包 | [portable/package.rs](../../src/studio/editor/portable/package.rs)按当前或命名版本选取完整源文件。网页先预检素材范围，再按所选版本下载。`timeline relink --dry-run` 由客户端调用 `inspect_project_archive` 离线验包。实际重连时 [portable.rs](../../src/studio/editor/portable.rs) 校验条目、快照和媒体，再映射新 ID、保存新工程。用 [editor_package.py](../../tests/editor_package.py) 和 [editor_package_ui.py](../../tests/editor_package_ui.py) 验证换库、失败回滚和隐私 |

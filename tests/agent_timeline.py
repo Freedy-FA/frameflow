@@ -27,13 +27,11 @@ def check_audio(root, command, cli, call, project):
     music_dir = library / "music"
     narration = root / "我的 旁白.wav"
     narration.write_bytes((root / "beep.wav").read_bytes())
-    args = dict(file=narration.name, rights_confirmed=True)
-    command("import-audio", narration.name, error="invalid_arguments")
-    command("import-audio", narration.name, "--rights-confirmed", "--duck", error="invalid_arguments")
-    command("import-audio", "missing.wav", "--rights-confirmed", error="io_error")
-    command("import-audio", "still.png", "--rights-confirmed", error="invalid_request")
-    call("import_audio", file=narration.name, error="invalid_arguments")
-    for bad in [dict(rights_confirmed=False), dict(rights_confirmed="true"), dict(kind="other"),
+    args = dict(file=narration.name)
+    command("import-audio", narration.name, "--duck", error="invalid_arguments")
+    command("import-audio", "missing.wav", error="io_error")
+    command("import-audio", "still.png", error="invalid_request")
+    for bad in [dict(rights_confirmed="true"), dict(kind="other"),
                 dict(duck=True), dict(start=53999, frames=2), dict(frames=0), dict(volume=201),
                 dict(start=-1), dict(start=1.5), dict(frame=10), dict(file=" ")]:
         call("import_audio", **dict(args, **bad), error="invalid_arguments")
@@ -42,7 +40,7 @@ def check_audio(root, command, cli, call, project):
     voice = call("import_audio", **args, start=30, frames=120)
     bed = root / "短 配乐.wav"
     ff("-f", "lavfi", "-i", "sine=f=550:duration=0.411:sample_rate=48000", bed)
-    music = command("import-audio", bed.name, "--kind", "music", "--rights-confirmed",
+    music = command("import-audio", bed.name, "--kind", "music",
                     "--duck", "--frames", project["frames"])
     assert voice["kind"] == "narration" and music["kind"] == "music"
     assert voice["id"] != music["id"] and len(list(music_dir.glob("*"))) == 2
@@ -77,9 +75,9 @@ def check_audio(root, command, cli, call, project):
     # Check both upload routes with the same small, compressible long file.
     long_file = root / "long.flac"
     ff("-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono:d=182", long_file)
-    capped = call("import_audio", file=long_file.name, kind="music", rights_confirmed=True)
+    capped = call("import_audio", file=long_file.name, kind="music")
     assert 5400 <= capped["frames"] <= 5402 and "180" in capped["warning"]
-    full = command("import-audio", long_file.name, "--rights-confirmed", "--frames", 30, "--volume", 80)
+    full = command("import-audio", long_file.name, "--frames", 30, "--volume", 80)
     assert full["frames"] >= 5460 and full["kind"] == "narration" and "warning" not in full
     item = full["ops"][0]["item"]
     assert item["frames"] == 30 and item["content"]["volume"] == 80
@@ -172,13 +170,13 @@ def exercise(exe, root, http, base):
         proc.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
         schemas = {t["name"]: t["inputSchema"] for t in rpc("tools/list")["tools"]}
         audio_schema = Draft7Validator(schemas["import_audio"])
-        assert not audio_schema.is_valid(dict(file="sample.wav", rights_confirmed=False))
-        assert not audio_schema.is_valid(dict(file="sample.wav", rights_confirmed=True, duck=True))
+        assert audio_schema.is_valid(dict(file="sample.wav"))
+        assert not audio_schema.is_valid(dict(file="sample.wav", duck=True))
         # Use a valid MP4 with a large free box to exercise multiple upload chunks.
         source = root / "source.mp4"
         with source.open("ab") as stream:
             stream.write((2**21).to_bytes(4, "big") + b"free" + bytes(2**21 - 8))
-        task = call("import_video", file=source.name, rights_confirmed=True,
+        task = call("import_video", file=source.name,
                     title="导入后核对", tags=["第一段", "第二段"])
         assert filecmp.cmp(source, root / task["file_path"], shallow=False)
         assert task["title"] == "导入后核对" and task["tags"] == ["第一段", "第二段"]
@@ -287,11 +285,10 @@ def exercise(exe, root, http, base):
         # Discover and use a local cutaway without falling back to HTTP or the web editor.
         still = root / "海边 灯塔.png"
         still.write_bytes((root / "still.png").read_bytes())
-        command("import-material", still.name, error="invalid_arguments")
-        call("import_material", file=still.name, rights_confirmed=False, error="invalid_arguments")
+        call("import_material", file=still.name, unknown=True, error="invalid_arguments")
         assert command("materials") == call("list_materials") == dict(total=0, offset=0, next_offset=None, items=[])
-        photo = call("import_material", file=still.name, credit="自绘 C++ & frame", rights_confirmed=True)
-        movie = command("import-material", "source.mp4", "--rights-confirmed")
+        photo = call("import_material", file=still.name, credit="自绘 C++ & frame")
+        movie = command("import-material", "source.mp4")
         assert photo["name"] == still.name and photo["duration_seconds"] is None and "signature" not in photo
         assert movie["duration_seconds"] > 3.9 and "signature" not in movie
         library = call("list_materials", limit=1)

@@ -58,7 +58,7 @@ def run(root,c,base):
                 for name in ("app.js","episodes.js","reuse.js","studio.js","editor.js","drafts.js","editor-live.js","studio.css","editor.css"):
                     page.route("**/assets/"+name,lambda route:route.fulfill(path=Path("web")/route.request.url.split("/")[-1]))
             page.goto(base)
-            el("[data-bind=rights]").wait_for()
+            el("[data-bind=links]").wait_for()
             page.wait_for_function("!document.querySelector('#editor-check').innerText.startsWith('正在')")
             snap("home","body")
             width(390)
@@ -73,7 +73,6 @@ def run(root,c,base):
             el("#ep-title").fill("本期窗边更亮")
             el("#ep-video").select_option("task/"+video["task"])
             el("#ep-srt").set_input_files(root/"new.srt")
-            el("#ep-rights").check()
             el("#ep-submit").click()
             el("#ep-summary").wait_for()
             assert "3 句" in el("#ep-summary").inner_text()
@@ -87,7 +86,7 @@ def run(root,c,base):
             assert el("#ep-summary h3").evaluate("el=>el.getBoundingClientRect().top>=0 && el.getBoundingClientRect().bottom<innerHeight")
             el("#ep-back").click()
             assert el("#ep-srt").input_value().endswith("new.srt")
-            assert el("#ep-rights").is_checked() and el("#ep-guide").is_checked()
+            assert el("#ep-guide").is_checked()
             el("#ep-submit").click()
             el("#ep-summary").wait_for()
             width(1440)
@@ -176,7 +175,6 @@ def run(root,c,base):
             assert active()["timeline"]["layers"]==[layer]
             button("deliver")
             el('[name=extra-aspect][value=vertical]').check()
-            el("#ed-rights").check()
             button("export")
             el("#ed-fields .ed-export-row .ed-link").nth(1).wait_for(timeout=90000)
             assert active()["revision"]==10 and active()["timeline"]["aspect"]=="square"
@@ -247,7 +245,6 @@ def run(root,c,base):
             el("#ep-base").select_option(old_url.split("/")[-1])
             el("#ep-title").fill("本期另存练习")
             el("#ep-srt").set_input_files(root/"new.srt")
-            el("#ep-rights").check()
             el("#ep-submit").click()
             el("#ep-summary").wait_for()
             post(c,old_url,revision=11,ops=[dict(op="canvas",aspect="landscape")])
@@ -261,7 +258,7 @@ def run(root,c,base):
             # A named version survives unrelated changes. Only settings may be reused.
             el("#ep-favorite").select_option(index=1)
             page.wait_for_function("()=>document.querySelector('#ep-version').value==='5'")
-            assert el("#ep-srt").input_value().endswith("new.srt") and el("#ep-rights").is_checked()
+            assert el("#ep-srt").input_value().endswith("new.srt")
             assert el("#ep-title").input_value()=="本期另存练习"
             assert el("#ep-pacing").input_value()=="sentences" and el("#ep-intro").input_value()=="1"
             assert not el("#ep-terms").is_checked() and not el("#ep-sound").is_checked()
@@ -328,7 +325,6 @@ def run(root,c,base):
                 el("[data-scene=material_id]").nth(i).select_option(scene["material_id"])
                 el("[data-scene=seconds]").nth(i).fill("0.3")
             el("[data-bind=subtitles]").uncheck()
-            el("#st-final-rights").check()
             with page.expect_response("**/api/studio/produce") as submission:
                 el("[data-st=produce]").click()
             result=submission.value.json()
@@ -337,7 +333,7 @@ def run(root,c,base):
             el(".st-finish video").wait_for(timeout=60000)
             page.evaluate("localStorage.clear()")
             page.reload()
-            el("[data-bind=rights]").wait_for()
+            el("[data-bind=links]").wait_for()
             el("#draft-library").click()
             el(".draft-list article").filter(has_text="七镜定稿").locator("[data-do=restore]").click()
             el("[data-scene=line]").first.wait_for()

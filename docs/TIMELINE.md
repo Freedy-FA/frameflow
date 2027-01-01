@@ -142,7 +142,7 @@ SRT 使用 UTF-8，可带 BOM。时间四舍五入到 30 fps，结束帧不包�
 
 「生成剪辑建议」列出操作和时长变化。独立项、识别切点和剪除区间可逐项勾选。先后依赖的操作成组处理。点「继续调整」可在未保存的试剪结果上追加要求，此时片段和台词按草稿顺序编号。应用时一次写入，整组可撤销。清空主轨时无法播放预览。
 
-可切换到已配置的文本模型，每次需确认发送范围。服务会发送要求、画幅、播放头、所选片段编号和主轨参数（含字幕），不自动附带媒体文件、工程标题、素材编号、路径或密钥。请勿在要求或字幕中填写敏感信息。模型只能提出受限的结构化操作，不能替换素材、调用命令、直接写入工程或发布。
+切换到已配置的文本模型后，点「生成剪辑建议」便会调用模型。服务会发送要求、画幅、播放头、所选片段编号和主轨参数（含字幕），不自动附带媒体文件、工程标题、素材编号、路径或密钥。请勿在要求或字幕中填写敏感信息。模型只能提出受限的结构化操作，不能替换素材、调用命令、直接写入工程或发布。
 
 ### 按台词和时长多轮试剪
 
@@ -212,12 +212,12 @@ $p = & $cli timeline new "<任务编号>" --original | ConvertFrom-Json
 # 核对建议后再执行写入
 $p = & $cli timeline apply $p.id $p.revision proposal.json | ConvertFrom-Json
 & $cli timeline show $p.id
-# 确认拥有素材使用权后导出。每份新成片只生成一次请求编号
+# 每份新成片只生成一次请求编号
 $requestId = [guid]::NewGuid().ToString()
-& $cli --json-errors timeline export $p.id $p.revision --request-id $requestId --rights-confirmed --wait
+& $cli --json-errors timeline export $p.id $p.revision --request-id $requestId --wait
 ~~~
 
-导出时可选 `--aspect square`、`--aspect vertical` 或 `--aspect landscape`，只改变本次导出画幅，不修改工程。MCP 的 `export_timeline` 对应参数为 `aspect` 和 `wait_seconds`。例如核对授权后，传 `{"id":"<工程编号>","revision":3,"aspect":"square","rights_confirmed":true,"wait_seconds":15}`，请替换成刚核对过的版本号。等待超时时，取错误里的 `task_id` 作为 `wait_task` 的 `id` [继续等待](DEVELOPMENT.md#agent-查询和等待任务)，无需再次导出。
+导出时可选 `--aspect square`、`--aspect vertical` 或 `--aspect landscape`，只改变本次导出画幅，不修改工程。MCP 的 `export_timeline` 对应参数为 `aspect` 和 `wait_seconds`。例如传 `{"id":"<工程编号>","revision":3,"aspect":"square","wait_seconds":15}`，请替换成刚核对过的版本号。等待超时时，取错误里的 `task_id` 作为 `wait_task` 的 `id` [继续等待](DEVELOPMENT.md#agent-查询和等待任务)，无需再次导出。
 
 **提交后未收到任务编号**时，若第一次已传 `--request-id`，可用 `& $cli list --request-id $requestId` 查回任务。若尚未查到，保留原来的 `$requestId`，只重跑最后一行。MCP 将同一个 UUID 放进 `export_timeline` 和 `list_tasks` 的 `arguments.request_id`，和 JSON-RPC 消息的 `id` 分开。服务在同一资料库内按请求编号找回原任务，支持并发重试和服务重启。工程后来有修改也只会返回当初受理的版本。
 
@@ -431,7 +431,7 @@ MCP 与 CLI 可以接续同一份试剪建议。第一轮调用 `suggest_edit` �
 
 ### 导入旁白和配乐
 
-CLI 的 `import-audio` 和 MCP 的 `import_audio` 把一个音频文件转码到当前工作台资料库，返回时长和一条添加声音图层的操作。导入无需指定工程，也不会修改剪辑。先用 `health` 确认资料库，核对文件使用权后再导入。支持 WAV、MP3、M4A 等本机文件，需要 FFmpeg 和 FFprobe。
+CLI 的 `import-audio` 和 MCP 的 `import_audio` 把一个音频文件转码到当前工作台资料库，返回时长和一条添加声音图层的操作。导入无需指定工程，也不会修改剪辑。先用 `health` 核对目标资料库。支持 WAV、MP3、M4A 等本机文件，需要 FFmpeg 和 FFprobe。
 
 | `kind` | 转码和图层默认值 | 适合怎样使用 |
 | --- | --- | --- |
@@ -442,11 +442,11 @@ CLI 的 `import-audio` 和 MCP 的 `import_audio` 把一个音频文件转码到
 
 ~~~powershell
 $p = & $cli timeline show $p.id --view summary | ConvertFrom-Json
-& $cli import-audio .\旁白.wav --kind narration --start 30 --rights-confirmed |
+& $cli import-audio .\旁白.wav --kind narration --start 30 |
   Out-File -Encoding utf8 voice.json
 & $cli timeline apply $p.id $p.revision voice.json --dry-run --summary
 
-& $cli import-audio .\配乐.mp3 --kind music --frames $p.frames --duck --rights-confirmed |
+& $cli import-audio .\配乐.mp3 --kind music --frames $p.frames --duck |
   Out-File -Encoding utf8 music.json
 & $cli timeline apply $p.id $p.revision music.json --dry-run --summary
 & $cli timeline preview $p.id $p.revision --proposal music.json --output .\配乐试听.mp4
@@ -462,22 +462,22 @@ $music = Get-Content -Raw -Encoding utf8 music.json | ConvertFrom-Json
 & $cli timeline preview $p.id $p.revision --proposal mix.json --output .\混音试听.mp4
 ~~~
 
-MCP 示例为 `import_audio` 传 `{"file":"旁白.wav","kind":"narration","start":30,"rights_confirmed":true}`。把返回的 `structuredContent.ops` 原样作为 `edit_timeline` 的 `ops`，另传目标工程的 `id`、`revision` 和 `dry_run:true`。同一会话可用返回的 `proposal_id` 配合 `get_timeline` 的 `view:"layers"` 检查位置。MCP 抽帧不含音频，试听请用 CLI 的完整 MP4 预览。确认要应用后才去掉 `dry_run` 提交。
+MCP 示例为 `import_audio` 传 `{"file":"旁白.wav","kind":"narration","start":30}`。把返回的 `structuredContent.ops` 原样作为 `edit_timeline` 的 `ops`，另传目标工程的 `id`、`revision` 和 `dry_run:true`。同一会话可用返回的 `proposal_id` 配合 `get_timeline` 的 `view:"layers"` 检查位置。MCP 抽帧不含音频，试听请用 CLI 的完整 MP4 预览。确认要应用后才去掉 `dry_run` 提交。
 
 - 顶层 `id` 是音频编号，旁白和配乐的 `media` 都是 `{"music":"<音频编号>"}`。`duration_seconds` 为转码后音频的秒数，`frames` 为按 `fps:30` 换算的素材帧数，旧服务缺少秒数时按帧数折算。达到导入时长上限时请核对 `warning`。出错时若有 `audio_id`，表示已入库但时长未核实，先检查服务和 FFprobe。
 - 图层实际使用的区间看 `ops[0].item.start` 和 `ops[0].item.frames`。起点默认 0，长度默认一遍素材，只取 30 分钟时间线内的部分。可传 `--start`、`--frames`、`--volume`（0–200）和仅限配乐的 `--duck`，MCP 使用同名字段。图层不会延长主轨。若配乐要从中途铺到片尾，长度用主轨帧数减起点。
 
 ### 从本机素材库配画面
 
-用 `materials` 按文件名或署名查找本机图片、视频。已有素材可以直接复用 `items` 中的 `id`。下例演示导入一张有权使用的新图片，为已有字幕的工程配画面。
+用 `materials` 按文件名或署名查找本机图片、视频。已有素材可以直接复用 `items` 中的 `id`。下例演示导入一张新图片，为已有字幕的工程配画面。
 
 ~~~powershell
 & $cli materials --query 灯塔 --limit 5
-$m = & $cli import-material .\灯塔.png --credit "本人拍摄" --rights-confirmed | ConvertFrom-Json
+$m = & $cli import-material .\灯塔.png --credit "本人拍摄" | ConvertFrom-Json
 & $cli timeline suggest $p.id $p.revision "按顺序配画面" --material $m.id --line 1
 ~~~
 
-MCP 对应工具为 `list_materials` 和 `import_material`。查找支持 `query`、`limit` 和 `offset`。导入需提供本机路径 `file`、授权确认 `rights_confirmed:true` 和可选署名 `credit`。在 `suggest_edit` 里传 `"broll":{"sources":[{"material":"<素材编号>"}],"lines":[1]}`。这些操作只使用连接的工作台。主视频任务仍用 `import_video` 导入。
+MCP 对应工具为 `list_materials` 和 `import_material`。查找支持 `query`、`limit` 和 `offset`。导入需提供本机路径 `file` 和可选署名 `credit`。在 `suggest_edit` 里传 `"broll":{"sources":[{"material":"<素材编号>"}],"lines":[1]}`。这些操作只使用连接的工作台。主视频任务仍用 `import_video` 导入。
 
 省略 `--line` 会尝试处理全部台词，添加 `--inset` 可用画中画。重音检测的 `--backing` 指附加片段编号，包含文字和画中画在内，从 1 开始。省略时用首条可用配乐。
 
@@ -528,7 +528,7 @@ MCP 对应工具为 `list_materials` 和 `import_material`。查找支持 `query
 | `GET /timelines/{id}/srt` | 下载当前字幕 |
 | `GET /timelines/{id}/transcript.srt` | 下载不含标题的主轨字幕 |
 | `POST /timelines/{id}/phrase` | 传 `revision`、`line` 读取主轨电平。可选 `align:true` 和 `language:"zh"` 获取字词位置。仅 `audio:true` 返回本句的 Base64 编码双声道 PCM，48 kHz、16 位小端。CLI 用 `timeline phrase <id> <revision> <line>`，MCP 用 `inspect_phrase`，两者都只请求定位和电平 |
-| `POST /timelines/{id}/export` | 传 `revision` 和 `rights_confirmed: true`，可选 `aspect` 和 `request_id`（UUID）。相同请求编号找回同一任务 |
+| `POST /timelines/{id}/export` | 传 `revision`，可选 `aspect` 和 `request_id`（UUID）。相同请求编号找回同一任务 |
 | `POST /timelines/{id}/cleanup` | 传 `revision`，可选 `lines` 和 `terms` 数组、`fillers`、`repeats`、`ripple`、`align`、`language` 或 `use_highlights`。返回匹配和可试剪的操作，无写入。MCP 使用 `inspect_cleanup` |
 | `GET /edits/{任务编号}`、`POST /edits/{任务编号}` | 查询导出进度、取消导出 |
 
@@ -552,7 +552,7 @@ MCP 对应工具为 `list_materials` 和 `import_material`。查找支持 `query
 | `layer.item` | 画中画 `content.cover` 为真时裁满画布。文字 `content.plate` 可选 `plain`、`ink`、`moss` 或 `sun`。可选的 `animation` 放在 `item` 下，和 `content` 同级。入退场 `enter`、`exit` 可选 `none`、`fade`、`top`、`bottom`、`left`、`right`，时长字段为 `enter_frames` 和 `exit_frames`。分割后保留的 `offset` 和 `span` 是原动效的起始偏移与总长 |
 | `suggest` 配画 | 单独使用本机配画指令并传 `broll: {sources:[{material:"UUID"},{task:"UUID"}],lines:[1,3],inset:false,fade:true}`。按标记时省略 `lines`。返回普通画中画操作，确认前不写入工程 |
 | `suggest` 重音 | 本机指令 `标记重音`，可传 `accents: {index:1,gap:18}`。间隔范围 8–150 帧。返回主轨 `mark` 操作 |
-| `suggest` 请求 | `prior` 接受前一份草稿操作。传 `ripple:true` 开启联动。模型需 `model:true`、`consent:true`，带逐句文字稿需额外传 `dialogue:true` |
+| `suggest` 请求 | `prior` 接受前一份草稿操作。传 `ripple:true` 开启联动。调用模型传 `model:true`，带逐句文字稿需额外传 `dialogue:true` |
 | 版本管理 | 提交当前 `revision` 和 `version` 对象，不能同时编辑。`{"action":"save","name":"粗剪"}` 保存，`{"action":"restore","revision":3}` 恢复标记为 v3 的版本，换成 `forget` 移除。恢复支持 `dry_run`。CLI 对应 `timeline save-version`、`timeline restore-version` |
 
 一次写入支持 1–120 个操作。每一步都要满足时间线约束，失败时整批不写入。单个工程最长 30 分钟，主轨最多 120 段，附加项最多 100 个，其中画中画与音频合计最多 32 个。速度为 50–200%，音量为 0–200%，缩放为 100–300%。完整结构见 [Rust 时间线定义](../src/studio/editor/timeline.rs)，可执行请求示例见 [剪辑联调测试](../tests/editor_smoke.py) 和 [组片测试](../tests/editor_story.py)。

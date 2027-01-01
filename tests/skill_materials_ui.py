@@ -63,7 +63,7 @@ def exercise(page, c, root, base, output):
     click("stickman-fill")
     assert values("material_id") == [ids[-1], *ids[1:]]
     assert values("line")[0] == "保留我写的开头"
-    assert not at("#st-final-rights").is_checked()
+    assert not at("#st-final-rights").count()
 
     def sample():
         at("[data-library]:visible").first.click()
@@ -82,7 +82,7 @@ def exercise(page, c, root, base, output):
     assert values("line")[0] != "保留我写的开头"
     assert at("[data-bind=subtitles]").is_checked() and not at("[data-bind=voice]").is_checked()
     assert len(c.get(library).json()["items"]) == 6 and not c.get(base + "/api/tasks").json()
-    assert not at("#st-final-rights").is_checked()
+    assert not at("#st-final-rights").count()
     before = values("line")
     page.reload()
     at("[data-scene=material_id]").first.wait_for()
@@ -109,7 +109,6 @@ def exercise(page, c, root, base, output):
     capture("timeline", ".ed-bank")
     at("[data-ed=close]:visible").first.click()
 
-    at("#st-final-rights").check()
     click("produce")
     at(".st-finish video").wait_for(timeout=90000)
     task = next(t for t in c.get(base + "/api/tasks").json() if t.get("production"))

@@ -1,5 +1,5 @@
 //! A shortcut to an immutable cut and its reuse options. Never persist new
-//! inputs, rights confirmation or an instruction to reuse old sound here.
+//! inputs or an instruction to reuse old sound here.
 use super::*;
 
 pub(super) fn routes() -> Router<AppState> {

@@ -9,10 +9,10 @@ from editor_smoke import fixtures, server
 
 def run(root, base, c):
     with open(root / "source.mp4", "rb") as f:
-        task = c.post(base + "/api/import", data={"rights_confirmed": "true", "title": "海岸 · 春日"},
+        task = c.post(base + "/api/import", data={"title": "海岸 · 春日"},
                       files={"file": f}).json()
     with open(root / "still.png", "rb") as f:
-        c.post(base + "/api/materials", data={"rights_confirmed": "true"}, files={"file": f}).raise_for_status()
+        c.post(base + "/api/materials", files={"file": f}).raise_for_status()
     shots = Path("target/editor-ui")
     shots.mkdir(exist_ok=True, parents=True)
     with sync_playwright() as pw:
@@ -116,7 +116,6 @@ def run(root, base, c):
             button("play")
             snap("playing")
             button("deliver")
-            el("#ed-rights").check()
             button("export")
             el("#ed-fields .ed-link").wait_for(timeout=60000)
             snap("exported")

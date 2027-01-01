@@ -696,7 +696,6 @@ async fn import_media(
     State(state): State<AppState>,
     mut multipart: Multipart,
 ) -> Result<Json<VideoTask>, ApiError> {
-    let mut rights_confirmed = false;
     let mut title = None;
     let mut description = None;
     let mut tags = None;
@@ -709,9 +708,6 @@ async fn import_media(
     })? {
         let name = field.name().unwrap_or_default().to_owned();
         match name.as_str() {
-            "rights_confirmed" => {
-                rights_confirmed = field.text().await.unwrap_or_default() == "true";
-            }
             "title" => title = Some(field.text().await.unwrap_or_default()),
             "description" => description = Some(field.text().await.unwrap_or_default()),
             "tags" => tags = Some(field.text().await.unwrap_or_default()),
@@ -776,13 +772,6 @@ async fn import_media(
             "Choose a video file first",
         ));
     };
-    if !rights_confirmed {
-        let _ = tokio::fs::remove_file(&file_path).await;
-        return Err(ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "Confirm that you own this content or have permission to process it",
-        ));
-    }
 
     let file_title = Path::new(&original_name)
         .file_stem()
@@ -970,12 +959,6 @@ async fn publish_task(
     AxumPath(id): AxumPath<String>,
     Json(input): Json<PublishRequest>,
 ) -> Result<Json<VideoTask>, ApiError> {
-    if !input.rights_confirmed {
-        return Err(ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "Confirm that you have rights to publish this video on the selected platforms",
-        ));
-    }
     if input.platforms.is_empty()
         || input.platforms.iter().any(|platform| {
             !crate::publish::PLATFORMS

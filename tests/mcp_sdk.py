@@ -31,7 +31,7 @@ async def exercise(client, root):
     health = await call("health")
     assert Path(health["data_dir_absolute"]).samefile(root / health["data_dir"])
     assert await call("list_tasks") == {"items": []}
-    task = await call("import_video", file=str(root / "source.mp4"), rights_confirmed=True)
+    task = await call("import_video", file=str(root / "source.mp4"))
     project = await call("create_timeline", task=task["id"], original=True)
     ref = dict(id=project["id"], revision=project["revision"])
     draft = await call("suggest_edit", **ref, prompt="第1段在2秒分割", summary=True)
@@ -47,15 +47,15 @@ async def exercise(client, root):
     archive_path = root / "可继续剪辑.zip"
     inventory = await call("pack_timeline", **ref, dry_run=True)
     assert inventory["source_count"] == 1 and not archive_path.exists()
-    package = await call("pack_timeline", **ref, output=str(archive_path), rights_confirmed=True)
+    package = await call("pack_timeline", **ref, output=str(archive_path))
     checked = await call("relink_timeline", file=str(archive_path), dry_run=True)
     assert checked["sha256_verified"] and checked["bytes"] == package["bytes"]
     assert checked["project_id"] == ref["id"] and checked["cut_revision"] == ref["revision"]
-    copy = await call("relink_timeline", file=str(archive_path), rights_confirmed=True)
+    copy = await call("relink_timeline", file=str(archive_path))
     assert copy["revision"] == 1 and copy["id"] != ref["id"] and copy["clip_count"] == 2
 
     sizes = {"square": (1080, 1080), "landscape": (1920, 1080), "vertical": (1080, 1920)}
-    jobs = [dict(**ref, aspect=a, request_id=str(uuid4()), rights_confirmed=True, wait_seconds=30)
+    jobs = [dict(**ref, aspect=a, request_id=str(uuid4()), wait_seconds=30)
             for a in sizes]
 
     async def export(args):
